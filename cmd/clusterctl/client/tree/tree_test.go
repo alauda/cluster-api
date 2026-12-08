@@ -578,8 +578,8 @@ func Test_createGroupNode(t *testing.T) {
 		},
 		Status: NodeStatus{
 			Conditions: []metav1.Condition{
-				{Type: clusterv1.AvailableCondition, Status: metav1.ConditionTrue},
-				{Type: clusterv1.ReadyCondition, Status: metav1.ConditionTrue, LastTransitionTime: beforeNow},
+				{Type: clusterv1.AvailableCondition, Status: metav1.ConditionTrue, Reason: conditions.NoReasonReported},
+				{Type: clusterv1.ReadyCondition, Status: metav1.ConditionTrue, LastTransitionTime: beforeNow, Reason: conditions.NoReasonReported},
 				{Type: clusterv1.MachineUpToDateCondition, Status: metav1.ConditionFalse},
 			},
 		},
@@ -751,9 +751,9 @@ func Test_updateGroupNode(t *testing.T) {
 		},
 		Status: NodeStatus{
 			Conditions: []metav1.Condition{
-				{Type: clusterv1.AvailableCondition, Status: metav1.ConditionTrue},
+				{Type: clusterv1.AvailableCondition, Status: metav1.ConditionTrue, Reason: conditions.NoReasonReported},
 				{Type: clusterv1.ReadyCondition, LastTransitionTime: beforeNow},
-				{Type: clusterv1.MachineUpToDateCondition, Status: metav1.ConditionFalse},
+				{Type: clusterv1.MachineUpToDateCondition, Status: metav1.ConditionFalse, Reason: conditions.NoReasonReported},
 			},
 		},
 	}
