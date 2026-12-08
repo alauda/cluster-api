@@ -440,7 +440,9 @@ type MachineTaint struct {
 	// Valid values are 'Always' and 'OnInitialization'.
 	// Always: The taint will be continuously reconciled. If it is not set for a node, it will be added during reconciliation.
 	// OnInitialization: The taint will be added during node initialization. If it gets removed from the node later on it will not get added again.
+	// Defaults to Always.
 	// +required
+	// +kubebuilder:default=Always
 	Propagation MachineTaintPropagation `json:"propagation,omitempty"`
 }
 

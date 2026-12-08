@@ -6515,7 +6515,7 @@ func schema_cluster_api_api_core_v1beta2_MachineTaint(ref common.ReferenceCallba
 					},
 					"propagation": {
 						SchemaProps: spec.SchemaProps{
-							Description: "propagation defines how this taint should be propagated to nodes. Valid values are 'Always' and 'OnInitialization'. Always: The taint will be continuously reconciled. If it is not set for a node, it will be added during reconciliation. OnInitialization: The taint will be added during node initialization. If it gets removed from the node later on it will not get added again.",
+							Description: "propagation defines how this taint should be propagated to nodes. Valid values are 'Always' and 'OnInitialization'. Always: The taint will be continuously reconciled. If it is not set for a node, it will be added during reconciliation. OnInitialization: The taint will be added during node initialization. If it gets removed from the node later on it will not get added again. Defaults to Always.",
 							Type:        []string{"string"},
 							Format:      "",
 						},

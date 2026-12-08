@@ -606,11 +606,13 @@ spec:
                               pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\/)?([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]$
                               type: string
                             propagation:
+                              default: Always
                               description: |-
                                 propagation defines how this taint should be propagated to nodes.
                                 Valid values are 'Always' and 'OnInitialization'.
                                 Always: The taint will be continuously reconciled. If it is not set for a node, it will be added during reconciliation.
                                 OnInitialization: The taint will be added during node initialization. If it gets removed from the node later on it will not get added again.
+                                Defaults to Always.
                               enum:
                               - Always
                               - OnInitialization
@@ -1200,11 +1202,13 @@ spec:
                                     pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\/)?([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]$
                                     type: string
                                   propagation:
+                                    default: Always
                                     description: |-
                                       propagation defines how this taint should be propagated to nodes.
                                       Valid values are 'Always' and 'OnInitialization'.
                                       Always: The taint will be continuously reconciled. If it is not set for a node, it will be added during reconciliation.
                                       OnInitialization: The taint will be added during node initialization. If it gets removed from the node later on it will not get added again.
+                                      Defaults to Always.
                                     enum:
                                     - Always
                                     - OnInitialization
@@ -1410,11 +1414,13 @@ spec:
                                     pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\/)?([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]$
                                     type: string
                                   propagation:
+                                    default: Always
                                     description: |-
                                       propagation defines how this taint should be propagated to nodes.
                                       Valid values are 'Always' and 'OnInitialization'.
                                       Always: The taint will be continuously reconciled. If it is not set for a node, it will be added during reconciliation.
                                       OnInitialization: The taint will be added during node initialization. If it gets removed from the node later on it will not get added again.
+                                      Defaults to Always.
                                     enum:
                                     - Always
                                     - OnInitialization
@@ -2461,11 +2467,13 @@ spec:
                               pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\/)?([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]$
                               type: string
                             propagation:
+                              default: Always
                               description: |-
                                 propagation defines how this taint should be propagated to nodes.
                                 Valid values are 'Always' and 'OnInitialization'.
                                 Always: The taint will be continuously reconciled. If it is not set for a node, it will be added during reconciliation.
                                 OnInitialization: The taint will be added during node initialization. If it gets removed from the node later on it will not get added again.
+                                Defaults to Always.
                               enum:
                               - Always
                               - OnInitialization
@@ -3087,11 +3095,13 @@ spec:
                                     pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\/)?([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]$
                                     type: string
                                   propagation:
+                                    default: Always
                                     description: |-
                                       propagation defines how this taint should be propagated to nodes.
                                       Valid values are 'Always' and 'OnInitialization'.
                                       Always: The taint will be continuously reconciled. If it is not set for a node, it will be added during reconciliation.
                                       OnInitialization: The taint will be added during node initialization. If it gets removed from the node later on it will not get added again.
+                                      Defaults to Always.
                                     enum:
                                     - Always
                                     - OnInitialization
@@ -3310,11 +3320,13 @@ spec:
                                     pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\/)?([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]$
                                     type: string
                                   propagation:
+                                    default: Always
                                     description: |-
                                       propagation defines how this taint should be propagated to nodes.
                                       Valid values are 'Always' and 'OnInitialization'.
                                       Always: The taint will be continuously reconciled. If it is not set for a node, it will be added during reconciliation.
                                       OnInitialization: The taint will be added during node initialization. If it gets removed from the node later on it will not get added again.
+                                      Defaults to Always.
                                     enum:
                                     - Always
                                     - OnInitialization
