@@ -113,6 +113,44 @@ func GetAPIVersion(ctx context.Context, c client.Reader, gk schema.GroupKind) (s
 	}.String(), nil
 }
 
+// GetAPIGroupForKind infers the API group for a kind by looking for CRDs that follow the Cluster API contract,
+// i.e. CRDs named as defined by contract.CalculateCRDName and with at least one compatible contract version label.
+// This is used to convert legacy v1beta1 references which only have kind and name, but no apiVersion.
+// An error is returned if no CRD or more than one API group matches the kind.
+func GetAPIGroupForKind(ctx context.Context, c client.Reader, kind string) (string, error) {
+	if kind == "" {
+		return "", errors.New("failed to get apiGroup: kind cannot be empty")
+	}
+
+	crds := &metav1.PartialObjectMetadataList{}
+	crds.SetGroupVersionKind(apiextensionsv1.SchemeGroupVersion.WithKind("CustomResourceDefinitionList"))
+	if err := c.List(ctx, crds); err != nil {
+		return "", errors.Wrapf(err, "failed to get apiGroup for kind %s: failed to list CustomResourceDefinitions metadata", kind)
+	}
+
+	groups := sets.New[string]()
+	for i := range crds.Items {
+		crd := &crds.Items[i]
+		_, group, ok := strings.Cut(crd.GetName(), ".")
+		if !ok || crd.GetName() != contract.CalculateCRDName(group, kind) {
+			continue
+		}
+		if _, _, err := GetLatestContractAndAPIVersionFromContract(crd, Version); err != nil {
+			continue
+		}
+		groups.Insert(group)
+	}
+
+	switch groups.Len() {
+	case 0:
+		return "", errors.Errorf("failed to get apiGroup for kind %s: no CustomResourceDefinition with a compatible contract version label found", kind)
+	case 1:
+		return groups.UnsortedList()[0], nil
+	default:
+		return "", errors.Errorf("failed to get apiGroup for kind %s: found more than one API group: %v", kind, sets.List(groups))
+	}
+}
+
 // GetLatestContractAndAPIVersionFromContract gets the latest compatible contract version and apiVersion from a CRD based on
 // the passed in currentContractVersion.
 func GetLatestContractAndAPIVersionFromContract(metadata metav1.Object, currentContractVersion string) (string, string, error) {

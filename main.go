@@ -728,6 +728,10 @@ func setupWebhooks(ctx context.Context, mgr ctrl.Manager, clusterCacheReader web
 		return contract.GetAPIVersion(ctx, mgr.GetClient(), gk)
 	}
 	clusterv1beta1.SetAPIVersionGetter(apiVersionGetter)
+	// Setup the func to infer the apiGroup for legacy v1beta1 references without apiVersion.
+	clusterv1beta1.SetAPIGroupGetter(func(kind string) (string, error) {
+		return contract.GetAPIGroupForKind(ctx, mgr.GetClient(), kind)
+	})
 
 	// NOTE: ClusterClass and managed topologies are behind ClusterTopology feature gate flag; the webhook
 	// is going to prevent creating or updating new objects in case the feature flag is disabled.

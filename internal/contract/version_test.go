@@ -349,3 +349,102 @@ func TestGetContractVersionForVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestGetAPIGroupForKind(t *testing.T) {
+	crd := func(group, kind string, labels map[string]string) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{}
+		u.SetName(contract.CalculateCRDName(group, kind))
+		u.SetGroupVersionKind(apiextensionsv1.SchemeGroupVersion.WithKind("CustomResourceDefinition"))
+		u.SetLabels(labels)
+		return u
+	}
+	v1beta1ContractLabel := map[string]string{"cluster.x-k8s.io/v1beta1": "v1beta1"}
+	v1beta2ContractLabel := map[string]string{"cluster.x-k8s.io/v1beta2": "v1beta2"}
+
+	testCases := []struct {
+		name             string
+		kind             string
+		crds             []*unstructured.Unstructured
+		expectedAPIGroup string
+		expectError      bool
+	}{
+		{
+			name:        "empty kind",
+			kind:        "",
+			crds:        []*unstructured.Unstructured{crd("infrastructure.cluster.x-k8s.io", "DockerCluster", v1beta1ContractLabel)},
+			expectError: true,
+		},
+		{
+			name:        "no CRDs",
+			kind:        "DockerCluster",
+			expectError: true,
+		},
+		{
+			name:             "CRD with v1beta1 contract label",
+			kind:             "DockerCluster",
+			crds:             []*unstructured.Unstructured{crd("infrastructure.cluster.x-k8s.io", "DockerCluster", v1beta1ContractLabel)},
+			expectedAPIGroup: "infrastructure.cluster.x-k8s.io",
+		},
+		{
+			name:             "CRD with v1beta2 contract label",
+			kind:             "KubeadmControlPlane",
+			crds:             []*unstructured.Unstructured{crd("controlplane.cluster.x-k8s.io", "KubeadmControlPlane", v1beta2ContractLabel)},
+			expectedAPIGroup: "controlplane.cluster.x-k8s.io",
+		},
+		{
+			name:        "CRD without contract label is ignored",
+			kind:        "DockerCluster",
+			crds:        []*unstructured.Unstructured{crd("infrastructure.cluster.x-k8s.io", "DockerCluster", nil)},
+			expectError: true,
+		},
+		{
+			name: "CRDs for other kinds are ignored",
+			kind: "DockerCluster",
+			crds: []*unstructured.Unstructured{
+				crd("infrastructure.cluster.x-k8s.io", "DockerMachine", v1beta1ContractLabel),
+				crd("infrastructure.cluster.x-k8s.io", "DockerClusterTemplate", v1beta1ContractLabel),
+				crd("infrastructure.cluster.x-k8s.io", "DockerCluster", v1beta1ContractLabel),
+			},
+			expectedAPIGroup: "infrastructure.cluster.x-k8s.io",
+		},
+		{
+			name: "same kind in another group without contract label is ignored",
+			kind: "DockerCluster",
+			crds: []*unstructured.Unstructured{
+				crd("example.com", "DockerCluster", nil),
+				crd("infrastructure.cluster.x-k8s.io", "DockerCluster", v1beta1ContractLabel),
+			},
+			expectedAPIGroup: "infrastructure.cluster.x-k8s.io",
+		},
+		{
+			name: "same kind in more than one group with contract label",
+			kind: "DockerCluster",
+			crds: []*unstructured.Unstructured{
+				crd("example.com", "DockerCluster", v1beta1ContractLabel),
+				crd("infrastructure.cluster.x-k8s.io", "DockerCluster", v1beta1ContractLabel),
+			},
+			expectError: true,
+		},
+	}
+
+	for _, tt := range testCases {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+
+			b := fake.NewClientBuilder()
+			for _, c := range tt.crds {
+				b = b.WithObjects(c)
+			}
+			fakeClient := b.Build()
+
+			apiGroup, err := GetAPIGroupForKind(t.Context(), fakeClient, tt.kind)
+
+			if tt.expectError {
+				g.Expect(err).To(HaveOccurred())
+			} else {
+				g.Expect(err).ToNot(HaveOccurred())
+			}
+			g.Expect(apiGroup).To(Equal(tt.expectedAPIGroup))
+		})
+	}
+}

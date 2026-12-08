@@ -449,6 +449,10 @@ func setupWebhooks(ctx context.Context, mgr ctrl.Manager) {
 		return contract.GetAPIVersion(ctx, mgr.GetClient(), gk)
 	}
 	controlplanev1beta1.SetAPIVersionGetter(apiVersionGetter)
+	// Setup the func to infer the apiGroup for legacy v1beta1 references without apiVersion.
+	controlplanev1beta1.SetAPIGroupGetter(func(kind string) (string, error) {
+		return contract.GetAPIGroupForKind(ctx, mgr.GetClient(), kind)
+	})
 
 	if err := (&kcpwebhooks.KubeadmControlPlane{}).SetupWebhookWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create webhook", "webhook", "KubeadmControlPlane")

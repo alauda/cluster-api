@@ -387,6 +387,9 @@ func newEnvironment(ctx context.Context, scheme *runtime.Scheme, additionalCRDDi
 		return contract.GetAPIVersion(ctx, mgr.GetClient(), gk)
 	}
 	controlplanev1beta1.SetAPIVersionGetter(apiVersionGetter)
+	controlplanev1beta1.SetAPIGroupGetter(func(kind string) (string, error) {
+		return contract.GetAPIGroupForKind(ctx, mgr.GetClient(), kind)
+	})
 
 	if err := (&webhooks.Cluster{Client: mgr.GetClient()}).SetupWebhookWithManager(mgr); err != nil {
 		klog.Fatalf("unable to create webhook: %+v", err)

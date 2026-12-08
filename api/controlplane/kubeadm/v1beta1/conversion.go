@@ -44,6 +44,18 @@ func SetAPIVersionGetter(f func(gk schema.GroupKind) (string, error)) {
 	apiVersionGetter = f
 }
 
+// apiGroupGetter infers the API group of a referenced object from its kind.
+// It is used when converting legacy v1beta1 references that only have kind and name, but no apiVersion.
+var apiGroupGetter = func(_ string) (string, error) {
+	return "", errors.New("apiGroupGetter not set")
+}
+
+// SetAPIGroupGetter sets the func used to infer the API group of a referenced object from its kind
+// when a v1beta1 reference does not have an apiVersion.
+func SetAPIGroupGetter(f func(kind string) (string, error)) {
+	apiGroupGetter = f
+}
+
 func (src *KubeadmControlPlane) ConvertTo(dstRaw conversion.Hub) error {
 	dst := dstRaw.(*controlplanev1.KubeadmControlPlane)
 	if err := Convert_v1beta1_KubeadmControlPlane_To_v1beta2_KubeadmControlPlane(src, dst, nil); err != nil {
@@ -567,6 +579,14 @@ func convertToContractVersionedObjectReference(ref *corev1.ObjectReference) (*cl
 			return nil, fmt.Errorf("failed to convert object: failed to parse apiVersion: %v", err)
 		}
 		apiGroup = gv.Group
+	}
+	if apiGroup == "" && ref.Kind != "" {
+		// Legacy objects might have references with only kind and name.
+		// Try to infer the apiGroup from the kind; if this is not possible, keep the
+		// apiGroup empty (as upstream does) so that the conversion itself does not fail.
+		if inferredAPIGroup, err := apiGroupGetter(ref.Kind); err == nil {
+			apiGroup = inferredAPIGroup
+		}
 	}
 	return &clusterv1.ContractVersionedObjectReference{
 		APIGroup: apiGroup,
