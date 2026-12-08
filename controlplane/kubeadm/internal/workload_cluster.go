@@ -58,6 +58,12 @@ const (
 	clusterConfigurationKey        = "ClusterConfiguration"
 )
 
+// ErrRemediationNodeIsEtcdLeader is returned by ForwardEtcdLeadership in remediation mode when the Machine
+// being remediated hosts the etcd leader or is not an etcd member, as reported by the first reachable etcd member.
+// In this case remediation can go on without forwarding etcd leadership: the leader might not be reachable
+// (e.g. the kubelet on its node is down) and connecting to it would block remediation forever.
+var ErrRemediationNodeIsEtcdLeader = errors.New("node is the etcd leader or not an etcd member, skipping etcd leadership forward")
+
 // WorkloadCluster defines all behaviors necessary to upgrade kubernetes on a workload cluster
 //
 // TODO: Add a detailed description to each of these method definitions.
@@ -81,7 +87,7 @@ type WorkloadCluster interface {
 	UpdateKubeProxyImageInfo(ctx context.Context, kcp *controlplanev1.KubeadmControlPlane) error
 	UpdateCoreDNS(ctx context.Context, kcp *controlplanev1.KubeadmControlPlane) error
 	RemoveEtcdMember(ctx context.Context, m *etcd.Member, nodes []*Node) error
-	ForwardEtcdLeadership(ctx context.Context, machine *clusterv1.Machine, leaderCandidate *clusterv1.Machine, nodes []*Node) error
+	ForwardEtcdLeadership(ctx context.Context, machine *clusterv1.Machine, leaderCandidate *clusterv1.Machine, nodes []*Node, remediation bool) error
 	EnsureKubeadmPermissions(ctx context.Context, version semver.Version) error
 	UpdateClusterConfiguration(ctx context.Context, version semver.Version, mutators ...func(*bootstrapv1.ClusterConfiguration)) error
 }

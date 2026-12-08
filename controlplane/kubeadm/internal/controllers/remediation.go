@@ -331,7 +331,14 @@ func (r *KubeadmControlPlaneReconciler) reconcileUnhealthyMachines(ctx context.C
 				})
 				return ctrl.Result{}, nil
 			}
-			if err := workloadCluster.ForwardEtcdLeadership(ctx, machineToBeRemediated, etcdLeaderCandidate, controlPlane.Nodes); err != nil {
+			err := workloadCluster.ForwardEtcdLeadership(ctx, machineToBeRemediated, etcdLeaderCandidate, controlPlane.Nodes, true)
+			if errors.Is(err, internal.ErrRemediationNodeIsEtcdLeader) {
+				// The Machine being remediated hosts the etcd leader (or is not an etcd member): do not try to connect
+				// to the leader, it might be unreachable; etcd elects a new leader once the member is removed.
+				log.Info("Skipping etcd leadership forward for the Machine being remediated", "reason", err.Error(), "candidate", klog.KObj(etcdLeaderCandidate))
+				err = nil
+			}
+			if err != nil {
 				log.Error(err, "Failed to move etcd leadership to candidate machine", "candidate", klog.KObj(etcdLeaderCandidate))
 				v1beta1conditions.MarkFalse(machineToBeRemediated, clusterv1.MachineOwnerRemediatedV1Beta1Condition, clusterv1.RemediationFailedV1Beta1Reason, clusterv1.ConditionSeverityError, "%s", err.Error())
 

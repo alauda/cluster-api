@@ -412,7 +412,7 @@ func TestForwardEtcdLeadership(t *testing.T) {
 					etcdClientGenerator: tt.etcdClientGenerator,
 				}
 				// Note: no need to pass the list of nodes because fakeEtcdClientGenerator is used to simulate various combinations of node availability.
-				err := w.ForwardEtcdLeadership(ctx, tt.machine, tt.leaderCandidate, nil)
+				err := w.ForwardEtcdLeadership(ctx, tt.machine, tt.leaderCandidate, nil, false)
 				if tt.expectErr {
 					g.Expect(err).To(HaveOccurred())
 					return
@@ -448,7 +448,7 @@ func TestForwardEtcdLeadership(t *testing.T) {
 			etcdClientGenerator: etcdClientGenerator,
 		}
 		// Note: no need to pass the list of nodes because fakeEtcdClientGenerator is used to simulate various combinations of node availability.
-		err := w.ForwardEtcdLeadership(ctx, defaultMachine(), defaultMachine(), nil)
+		err := w.ForwardEtcdLeadership(ctx, defaultMachine(), defaultMachine(), nil, false)
 		g.Expect(err).ToNot(HaveOccurred())
 		g.Expect(fakeEtcdClient.MovedLeader).To(BeEquivalentTo(0))
 	})
@@ -520,7 +520,7 @@ func TestForwardEtcdLeadership(t *testing.T) {
 					}},
 				}
 				// Note: no need to pass the list of nodes because fakeEtcdClientGenerator is used to simulate various combinations of node availability.
-				err := w.ForwardEtcdLeadership(ctx, currentLeader, tt.leaderCandidate, nil)
+				err := w.ForwardEtcdLeadership(ctx, currentLeader, tt.leaderCandidate, nil, false)
 				if tt.expectErr {
 					g.Expect(err).To(HaveOccurred())
 					return

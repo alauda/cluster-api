@@ -80,15 +80,16 @@ type fakeWorkloadCluster struct {
 	APIServerCertificateExpiry *time.Time
 
 	forwardEtcdLeadershipCalled int
+	forwardEtcdLeadershipErr    error
 	removeEtcdMemberCalled      int
 }
 
-func (f *fakeWorkloadCluster) ForwardEtcdLeadership(_ context.Context, _ *clusterv1.Machine, leaderCandidate *clusterv1.Machine, _ []*internal.Node) error {
+func (f *fakeWorkloadCluster) ForwardEtcdLeadership(_ context.Context, _ *clusterv1.Machine, leaderCandidate *clusterv1.Machine, _ []*internal.Node, _ bool) error {
 	f.forwardEtcdLeadershipCalled++
 	if leaderCandidate == nil {
 		return errors.New("leaderCandidate is nil")
 	}
-	return nil
+	return f.forwardEtcdLeadershipErr
 }
 
 func (f *fakeWorkloadCluster) HasKubeadmConfig(_ context.Context) (bool, error) {
