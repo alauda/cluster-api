@@ -22,9 +22,11 @@ import (
 	"path"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"time"
 
 	admissionv1 "k8s.io/api/admissionregistration/v1"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
@@ -85,6 +87,13 @@ func initWebhookInstallOptions() envtest.WebhookInstallOptions {
 	}
 }
 
+// skippedEnvtestWebhooks are webhooks which are not installed in envtest.
+// The cluster name label webhook denies Clusters without the cluster.x-k8s.io/cluster-name label,
+// which most of the upstream tests do not set; its handler is covered by unit tests instead.
+var skippedEnvtestWebhooks = sets.New[string](
+	"cluster-name-label.cluster.cluster.x-k8s.io",
+)
+
 // Mutate the name of each webhook, because kubebuilder generates the same name for all controllers.
 // In normal usage, kustomize will prefix the controller name, which we have to do manually here.
 func appendWebhookConfiguration(mutatingWebhooks []*admissionv1.MutatingWebhookConfiguration, validatingWebhooks []*admissionv1.ValidatingWebhookConfiguration, configyamlFile []byte, tag string) ([]*admissionv1.MutatingWebhookConfiguration, []*admissionv1.ValidatingWebhookConfiguration, error) {
@@ -104,6 +113,9 @@ func appendWebhookConfiguration(mutatingWebhooks []*admissionv1.MutatingWebhookC
 				if err := scheme.Scheme.Convert(&o, webhook, nil); err != nil {
 					klog.Fatalf("failed to convert MutatingWebhookConfiguration %s", o.GetName())
 				}
+				webhook.Webhooks = slices.DeleteFunc(webhook.Webhooks, func(w admissionv1.MutatingWebhook) bool {
+					return skippedEnvtestWebhooks.Has(w.Name)
+				})
 
 				mutatingWebhooks = append(mutatingWebhooks, webhook)
 			}
