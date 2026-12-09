@@ -178,16 +178,10 @@ func (webhook *Cluster) validate(ctx context.Context, oldCluster, newCluster *cl
 		)
 	}
 
-	if !newCluster.Spec.ControlPlaneRef.IsDefined() && !newCluster.Spec.InfrastructureRef.IsDefined() &&
-		!newCluster.Spec.Topology.IsDefined() {
-		allErrs = append(
-			allErrs,
-			field.Forbidden(
-				specPath,
-				"one of spec.controlPlaneRef, spec.infrastructureRef or spec.topology must be set",
-			),
-		)
-	}
+	// Note: upstream (since v1.11) requires one of spec.controlPlaneRef, spec.infrastructureRef or spec.topology.
+	// The alauda fork does not: imported clusters are represented by Clusters with only spec.controlPlaneEndpoint
+	// (created by cluster-api-provider-alauda), which existing installations rely on, and the controllers
+	// handle Clusters without references as a no-op. Removing a reference that is set is still forbidden below.
 
 	if !newCluster.Spec.ControlPlaneRef.IsDefined() && oldCluster != nil && oldCluster.Spec.ControlPlaneRef.IsDefined() {
 		allErrs = append(

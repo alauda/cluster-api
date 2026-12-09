@@ -1422,10 +1422,21 @@ func TestClusterValidation(t *testing.T) {
 				Build(),
 		},
 		{
-			name:         "fails if none of spec.controlPlaneRef, spec.infrastructureRef or spec.topology is set",
-			expectErr:    true,
-			expectErrStr: "spec: Forbidden: one of spec.controlPlaneRef, spec.infrastructureRef or spec.topology must be set",
+			// The alauda fork allows Clusters without references (imported clusters).
+			name:      "pass if none of spec.controlPlaneRef, spec.infrastructureRef or spec.topology is set",
+			expectErr: false,
 			in: builder.Cluster("fooNamespace", "cluster1").
+				WithLabels(map[string]string{"capi.cpaas.io/imported": ""}).
+				Build(),
+		},
+		{
+			name:      "pass when updating a Cluster without references",
+			expectErr: false,
+			in: builder.Cluster("fooNamespace", "cluster1").
+				WithLabels(map[string]string{"capi.cpaas.io/imported": "", "foo": "bar"}).
+				Build(),
+			old: builder.Cluster("fooNamespace", "cluster1").
+				WithLabels(map[string]string{"capi.cpaas.io/imported": ""}).
 				Build(),
 		},
 		{
@@ -1637,7 +1648,7 @@ func TestClusterValidation(t *testing.T) {
 					builder.ControlPlane("fooNamespace", "cp1").Build()).
 				Build(),
 			expectErr:    true,
-			expectErrStr: "spec: Forbidden: one of spec.controlPlaneRef, spec.infrastructureRef or spec.topology must be set, spec.controlPlaneRef: Forbidden: cannot be removed",
+			expectErrStr: "spec.controlPlaneRef: Forbidden: cannot be removed",
 		},
 		{
 			name: "error when infrastructureRef gets unset",
@@ -1648,7 +1659,7 @@ func TestClusterValidation(t *testing.T) {
 					builder.InfrastructureClusterTemplate("fooNamespace", "infra1").Build()).
 				Build(),
 			expectErr:    true,
-			expectErrStr: "spec.infrastructureRef: Forbidden: cannot be removed, spec: Forbidden: one of spec.controlPlaneRef, spec.infrastructureRef or spec.topology must be set",
+			expectErrStr: "spec.infrastructureRef: Forbidden: cannot be removed",
 		},
 	}
 	for _, tt := range tests {
@@ -1687,8 +1698,11 @@ func TestClusterTopologyValidation(t *testing.T) {
 		expectWarning                bool
 	}{
 		{
-			name:      "should return error when topology does not have class",
-			expectErr: true,
+			// In v1beta2 an empty topology is the same as no topology. Upstream rejects it because none of
+			// controlPlaneRef, infrastructureRef or topology is set; the alauda fork allows Clusters without
+			// references (imported clusters), so this is accepted.
+			name:      "should not return error when topology is empty (same as no topology)",
+			expectErr: false,
 			in: builder.Cluster("fooboo", "cluster1").
 				WithTopology(&clusterv1.Topology{}).
 				Build(),
