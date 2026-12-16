@@ -166,6 +166,13 @@ func (r *Reconciler) reconcileBootstrap(ctx context.Context, s *scope) (ctrl.Res
 				// TODO: we can also relax this and tolerate the absence of the bootstrap ref way before, e.g. after node ref is set
 				return ctrl.Result{}, nil
 			}
+			if s.machine.Status.NodeRef.IsDefined() {
+				// Tolerate bootstrap object not found when the machine already has a node: the bootstrap config
+				// is not needed anymore, e.g. Machines moved to another management cluster without their
+				// bootstrap config objects.
+				log.V(4).Info("Could not find bootstrap config object, ignoring it because the Machine already has a Node", m.Spec.Bootstrap.ConfigRef.Kind, klog.KRef(m.Namespace, m.Spec.Bootstrap.ConfigRef.Name))
+				return ctrl.Result{}, nil
+			}
 			log.Info("Could not find bootstrap config object, requeuing", m.Spec.Bootstrap.ConfigRef.Kind, klog.KRef(m.Namespace, m.Spec.Bootstrap.ConfigRef.Name))
 			// TODO: we can make this smarter and requeue only if we are before node ref is set
 			return ctrl.Result{RequeueAfter: externalReadyWait}, nil

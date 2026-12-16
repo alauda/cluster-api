@@ -266,6 +266,39 @@ func TestSetBootstrapReadyCondition(t *testing.T) {
 			},
 		},
 		{
+			name: "bootstrap config not found after the machine has a node",
+			machine: func() *clusterv1.Machine {
+				m := defaultMachine.DeepCopy()
+				m.Status.NodeRef = clusterv1.MachineNodeReference{Name: "node1"}
+				return m
+			}(),
+			bootstrapConfig:           nil,
+			bootstrapConfigIsNotFound: true,
+			expectCondition: metav1.Condition{
+				Type:    clusterv1.MachineBootstrapConfigReadyCondition,
+				Status:  metav1.ConditionTrue,
+				Reason:  clusterv1.MachineBootstrapConfigNotRequiredReason,
+				Message: "GenericBootstrapConfig does not exist, it is not required because the Machine already has a Node",
+			},
+		},
+		{
+			name: "bootstrap config not found while machine with a node is deleting",
+			machine: func() *clusterv1.Machine {
+				m := defaultMachine.DeepCopy()
+				m.Status.NodeRef = clusterv1.MachineNodeReference{Name: "node1"}
+				m.SetDeletionTimestamp(&metav1.Time{Time: time.Now()})
+				return m
+			}(),
+			bootstrapConfig:           nil,
+			bootstrapConfigIsNotFound: true,
+			expectCondition: metav1.Condition{
+				Type:    clusterv1.MachineBootstrapConfigReadyCondition,
+				Status:  metav1.ConditionFalse,
+				Reason:  clusterv1.MachineBootstrapConfigDoesNotExistReason,
+				Message: "GenericBootstrapConfig does not exist",
+			},
+		},
+		{
 			name:                      "bootstrap config not found",
 			machine:                   defaultMachine.DeepCopy(),
 			bootstrapConfig:           nil,

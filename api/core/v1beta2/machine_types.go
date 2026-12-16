@@ -217,6 +217,13 @@ const (
 	// Note: controllers can't identify if the bootstrap config object was deleted the controller itself, e.g.
 	// during the deletion workflow, or by a users.
 	MachineBootstrapConfigDeletedReason = ObjectDeletedReason
+
+	// MachineBootstrapConfigNotRequiredReason surfaces when a referenced bootstrap config object does not exist,
+	// but the Machine already has a Node (status.nodeRef is set), so the bootstrap config is not needed anymore.
+	// Note: this happens e.g. when Machines are moved to another management cluster without their bootstrap
+	// config objects.
+	// Note: this reason is not part of upstream Cluster API.
+	MachineBootstrapConfigNotRequiredReason = "BootstrapConfigNotRequired"
 )
 
 // Machine's InfrastructureReady condition and corresponding reasons.

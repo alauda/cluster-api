@@ -138,6 +138,18 @@ func setBootstrapReadyCondition(_ context.Context, machine *clusterv1.Machine, b
 		return
 	}
 
+	// Bootstrap config missing when the machine already has a node: the bootstrap config is not needed anymore,
+	// e.g. Machines moved to another management cluster without their bootstrap config objects.
+	if machine.DeletionTimestamp.IsZero() && machine.Status.NodeRef.IsDefined() {
+		conditions.Set(machine, metav1.Condition{
+			Type:    clusterv1.MachineBootstrapConfigReadyCondition,
+			Status:  metav1.ConditionTrue,
+			Reason:  clusterv1.MachineBootstrapConfigNotRequiredReason,
+			Message: fmt.Sprintf("%s does not exist, it is not required because the Machine already has a Node", machine.Spec.Bootstrap.ConfigRef.Kind),
+		})
+		return
+	}
+
 	// If the machine is not deleting, and boostrap config object does not exist,
 	// surface this fact. This could happen when:
 	// - when applying the yaml file with the machine and all the objects referenced by it (provisioning yet to start/started, but status.nodeRef not yet set).

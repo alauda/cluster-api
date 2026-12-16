@@ -294,6 +294,24 @@ func TestReconcileBootstrap(t *testing.T) {
 			},
 		},
 		{
+			name:     "bootstrap config not found is tolerated when machine has a node",
+			contract: "v1beta1",
+			machine: func() *clusterv1.Machine {
+				m := defaultMachine.DeepCopy()
+				m.Spec.Bootstrap.DataSecretName = ptr.To("secret-data")
+				m.Status.NodeRef = clusterv1.MachineNodeReference{Name: "node1"}
+				m.Status.Initialization.BootstrapDataSecretCreated = ptr.To(true)
+				return m
+			}(),
+			bootstrapConfig:         nil,
+			bootstrapConfigGetError: nil,
+			expectResult:            ctrl.Result{},
+			expectError:             false,
+			expected: func(g *WithT, m *clusterv1.Machine) {
+				g.Expect(ptr.Deref(m.Status.Initialization.BootstrapDataSecretCreated, false)).To(BeTrue())
+			},
+		},
+		{
 			name:     "bootstrap config not found is tolerated when machine is deleting",
 			contract: "v1beta1",
 			machine: &clusterv1.Machine{
