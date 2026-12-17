@@ -415,6 +415,8 @@ func (src *Machine) ConvertTo(dstRaw conversion.Hub) error {
 		dst.Status.FailureDomain = restored.Status.FailureDomain
 	}
 
+	// Empty optional lists and maps would otherwise turn omitzero parents into {} (see DropEmptyOptionalCollections).
+	utilconversion.DropEmptyOptionalCollections(&dst.Spec)
 	return nil
 }
 
@@ -451,6 +453,8 @@ func (src *MachineSet) ConvertTo(dstRaw conversion.Hub) error {
 		dst.Spec.Template.Spec.MinReadySeconds = &src.Spec.MinReadySeconds
 	}
 
+	// Empty optional lists and maps would otherwise turn omitzero parents into {} (see DropEmptyOptionalCollections).
+	utilconversion.DropEmptyOptionalCollections(&dst.Spec)
 	return nil
 }
 
@@ -494,6 +498,8 @@ func (src *MachineDeployment) ConvertTo(dstRaw conversion.Hub) error {
 	// Recover intent for bool values converted to *bool.
 	clusterv1.Convert_bool_To_Pointer_bool(src.Spec.Paused, ok, restored.Spec.Paused, &dst.Spec.Paused)
 
+	// Empty optional lists and maps would otherwise turn omitzero parents into {} (see DropEmptyOptionalCollections).
+	utilconversion.DropEmptyOptionalCollections(&dst.Spec)
 	return nil
 }
 
@@ -533,6 +539,8 @@ func (src *MachineHealthCheck) ConvertTo(dstRaw conversion.Hub) error {
 	clusterv1.Convert_int32_To_Pointer_int32(src.Status.CurrentHealthy, ok, restored.Status.CurrentHealthy, &dst.Status.CurrentHealthy)
 	clusterv1.Convert_int32_To_Pointer_int32(src.Status.RemediationsAllowed, ok, restored.Status.RemediationsAllowed, &dst.Status.RemediationsAllowed)
 
+	// Empty optional lists and maps would otherwise turn omitzero parents into {} (see DropEmptyOptionalCollections).
+	utilconversion.DropEmptyOptionalCollections(&dst.Spec)
 	return nil
 }
 
@@ -578,6 +586,8 @@ func (src *MachinePool) ConvertTo(dstRaw conversion.Hub) error {
 		dst.Status.Initialization = initialization
 	}
 
+	// Empty optional lists and maps would otherwise turn omitzero parents into {} (see DropEmptyOptionalCollections).
+	utilconversion.DropEmptyOptionalCollections(&dst.Spec)
 	return nil
 }
 

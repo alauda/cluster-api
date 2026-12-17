@@ -112,16 +112,16 @@ func hubKubeadmConfigSpec(in *bootstrapv1.KubeadmConfigSpec, c randfill.Continue
 	if in.JoinConfiguration.IsDefined() || initControlPlaneComponentHealthCheckSeconds != nil {
 		in.JoinConfiguration.Timeouts.ControlPlaneComponentHealthCheckSeconds = initControlPlaneComponentHealthCheckSeconds
 	}
-	if in.ClusterConfiguration.APIServer.ExtraEnvs != nil && *in.ClusterConfiguration.APIServer.ExtraEnvs == nil {
+	if in.ClusterConfiguration.APIServer.ExtraEnvs != nil && len(*in.ClusterConfiguration.APIServer.ExtraEnvs) == 0 {
 		in.ClusterConfiguration.APIServer.ExtraEnvs = nil
 	}
-	if in.ClusterConfiguration.ControllerManager.ExtraEnvs != nil && *in.ClusterConfiguration.ControllerManager.ExtraEnvs == nil {
+	if in.ClusterConfiguration.ControllerManager.ExtraEnvs != nil && len(*in.ClusterConfiguration.ControllerManager.ExtraEnvs) == 0 {
 		in.ClusterConfiguration.ControllerManager.ExtraEnvs = nil
 	}
-	if in.ClusterConfiguration.Scheduler.ExtraEnvs != nil && *in.ClusterConfiguration.Scheduler.ExtraEnvs == nil {
+	if in.ClusterConfiguration.Scheduler.ExtraEnvs != nil && len(*in.ClusterConfiguration.Scheduler.ExtraEnvs) == 0 {
 		in.ClusterConfiguration.Scheduler.ExtraEnvs = nil
 	}
-	if in.ClusterConfiguration.Etcd.Local.ExtraEnvs != nil && *in.ClusterConfiguration.Etcd.Local.ExtraEnvs == nil {
+	if in.ClusterConfiguration.Etcd.Local.ExtraEnvs != nil && len(*in.ClusterConfiguration.Etcd.Local.ExtraEnvs) == 0 {
 		in.ClusterConfiguration.Etcd.Local.ExtraEnvs = nil
 	}
 
@@ -180,6 +180,8 @@ func hubNodeRegistrationOptions(in *bootstrapv1.NodeRegistrationOptions, c randf
 
 func spokeKubeadmConfigSpec(in *KubeadmConfigSpec, c randfill.Continue) {
 	c.FillNoCustom(in)
+	// Empty optional lists and maps are dropped by ConvertTo, so they do not round trip.
+	utilconversion.DropEmptyOptionalCollections(in)
 
 	// Drop UseExperimentalRetryJoin as we intentionally don't preserve it.
 	in.UseExperimentalRetryJoin = false
@@ -232,6 +234,8 @@ func spokeKubeadmConfigSpec(in *KubeadmConfigSpec, c randfill.Continue) {
 
 func spokeClusterConfiguration(in *ClusterConfiguration, c randfill.Continue) {
 	c.FillNoCustom(in)
+	// Empty optional lists and maps are dropped by ConvertTo, so they do not round trip.
+	utilconversion.DropEmptyOptionalCollections(in)
 
 	// Drop the following fields as they have been removed in v1beta2, so we don't have to preserve them.
 	in.Networking.ServiceSubnet = ""
@@ -242,6 +246,10 @@ func spokeClusterConfiguration(in *ClusterConfiguration, c randfill.Continue) {
 
 	if in.Etcd.Local != nil && reflect.DeepEqual(in.Etcd.Local, &LocalEtcd{}) {
 		in.Etcd.Local = nil
+	}
+	if in.Etcd.External != nil && len(in.Etcd.External.Endpoints) == 0 {
+		// endpoints has no omitempty in v1beta1, but it is optional in v1beta2.
+		in.Etcd.External.Endpoints = nil
 	}
 	if in.Etcd.External != nil && reflect.DeepEqual(in.Etcd.External, &ExternalEtcd{}) {
 		in.Etcd.External = nil
@@ -269,6 +277,8 @@ func spokeBootstrapToken(in *BootstrapToken, c randfill.Continue) {
 
 func spokeDiscovery(in *Discovery, c randfill.Continue) {
 	c.FillNoCustom(in)
+	// Empty optional lists and maps are dropped by ConvertTo, so they do not round trip.
+	utilconversion.DropEmptyOptionalCollections(in)
 
 	if in.Timeout != nil {
 		in.Timeout = ptr.To[metav1.Duration](metav1.Duration{Duration: time.Duration(c.Int31()) * time.Second})

@@ -98,6 +98,9 @@ func (src *KubeadmControlPlane) ConvertTo(dstRaw conversion.Hub) error {
 
 	// Override restored data with timeouts values already existing in v1beta1 but in other structs.
 	src.Spec.KubeadmConfigSpec.ConvertTo(&dst.Spec.KubeadmConfigSpec)
+
+	// Empty optional lists and maps would otherwise turn omitzero parents into {} (see DropEmptyOptionalCollections).
+	utilconversion.DropEmptyOptionalCollections(&dst.Spec)
 	return nil
 }
 
@@ -154,6 +157,9 @@ func (src *KubeadmControlPlaneTemplate) ConvertTo(dstRaw conversion.Hub) error {
 
 	// Override restored data with timeouts values already existing in v1beta1 but in other structs.
 	src.Spec.Template.Spec.KubeadmConfigSpec.ConvertTo(&dst.Spec.Template.Spec.KubeadmConfigSpec)
+
+	// Empty optional lists and maps would otherwise turn omitzero parents into {} (see DropEmptyOptionalCollections).
+	utilconversion.DropEmptyOptionalCollections(&dst.Spec)
 	return nil
 }
 

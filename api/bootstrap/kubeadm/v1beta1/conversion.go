@@ -62,6 +62,9 @@ func (src *KubeadmConfig) ConvertTo(dstRaw conversion.Hub) error {
 
 	// Override restored data with timeouts values already existing in v1beta1 but in other structs.
 	src.Spec.ConvertTo(&dst.Spec)
+
+	// Empty optional lists and maps would otherwise turn omitzero parents into {} (see DropEmptyOptionalCollections).
+	utilconversion.DropEmptyOptionalCollections(&dst.Spec)
 	return nil
 }
 
@@ -270,6 +273,9 @@ func (src *KubeadmConfigTemplate) ConvertTo(dstRaw conversion.Hub) error {
 
 	// Override restored data with timeouts values already existing in v1beta1 but in other structs.
 	src.Spec.Template.Spec.ConvertTo(&dst.Spec.Template.Spec)
+
+	// Empty optional lists and maps would otherwise turn omitzero parents into {} (see DropEmptyOptionalCollections).
+	utilconversion.DropEmptyOptionalCollections(&dst.Spec)
 	return nil
 }
 
@@ -460,7 +466,7 @@ func Convert_v1beta2_BootstrapToken_To_v1beta1_BootstrapToken(in *bootstrapv1.Bo
 func Convert_v1beta1_APIServer_To_v1beta2_APIServer(in *APIServer, out *bootstrapv1.APIServer, s apimachineryconversion.Scope) error {
 	// TimeoutForControlPlane has been removed in v1beta2
 	out.ExtraArgs = bootstrapv1.ConvertToArgs(in.ExtraArgs)
-	if in.ExtraEnvs == nil {
+	if len(in.ExtraEnvs) == 0 {
 		out.ExtraEnvs = nil
 	} else {
 		out.ExtraEnvs = ptr.To(make([]bootstrapv1.EnvVar, len(in.ExtraEnvs)))
@@ -478,7 +484,7 @@ func Convert_v1beta1_APIServer_To_v1beta2_APIServer(in *APIServer, out *bootstra
 
 func Convert_v1beta1_ControlPlaneComponent_To_v1beta2_ControllerManager(in *ControlPlaneComponent, out *bootstrapv1.ControllerManager, s apimachineryconversion.Scope) error {
 	out.ExtraArgs = bootstrapv1.ConvertToArgs(in.ExtraArgs)
-	if in.ExtraEnvs == nil {
+	if len(in.ExtraEnvs) == 0 {
 		out.ExtraEnvs = nil
 	} else {
 		out.ExtraEnvs = ptr.To(make([]bootstrapv1.EnvVar, len(in.ExtraEnvs)))
@@ -493,7 +499,7 @@ func Convert_v1beta1_ControlPlaneComponent_To_v1beta2_ControllerManager(in *Cont
 
 func Convert_v1beta1_ControlPlaneComponent_To_v1beta2_Scheduler(in *ControlPlaneComponent, out *bootstrapv1.Scheduler, s apimachineryconversion.Scope) error {
 	out.ExtraArgs = bootstrapv1.ConvertToArgs(in.ExtraArgs)
-	if in.ExtraEnvs == nil {
+	if len(in.ExtraEnvs) == 0 {
 		out.ExtraEnvs = nil
 	} else {
 		out.ExtraEnvs = ptr.To(make([]bootstrapv1.EnvVar, len(in.ExtraEnvs)))
@@ -544,7 +550,7 @@ func Convert_v1beta1_ClusterConfiguration_To_v1beta2_ClusterConfiguration(in *Cl
 
 func Convert_v1beta1_LocalEtcd_To_v1beta2_LocalEtcd(in *LocalEtcd, out *bootstrapv1.LocalEtcd, s apimachineryconversion.Scope) error {
 	out.ExtraArgs = bootstrapv1.ConvertToArgs(in.ExtraArgs)
-	if in.ExtraEnvs == nil {
+	if len(in.ExtraEnvs) == 0 {
 		out.ExtraEnvs = nil
 	} else {
 		out.ExtraEnvs = ptr.To(make([]bootstrapv1.EnvVar, len(in.ExtraEnvs)))
