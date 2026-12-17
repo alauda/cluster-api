@@ -1657,6 +1657,37 @@ func Test_propagateMachineTaintsToNode(t *testing.T) {
 			expectedAnnotation: "existing-always:NoExecute",
 			expectChanged:      true,
 		},
+		{
+			name:               "legacy null tracking annotation with no taints cleans up annotation",
+			node:               builder.Node("").WithAnnotations(map[string]string{clusterv1.TaintsFromMachineAnnotation: "null"}).Build(),
+			machineTaints:      []clusterv1.MachineTaint{},
+			expectedTaints:     nil,
+			expectedAnnotation: "",
+			expectChanged:      true,
+		},
+		{
+			name:               "legacy empty JSON array tracking annotation applies new taint",
+			node:               builder.Node("").WithAnnotations(map[string]string{clusterv1.TaintsFromMachineAnnotation: "[]"}).Build(),
+			machineTaints:      []clusterv1.MachineTaint{alwaysTaint},
+			expectedTaints:     []corev1.Taint{convertMachineTaintToCoreV1Taint(alwaysTaint)},
+			expectedAnnotation: "added-always:NoSchedule",
+			expectChanged:      true,
+		},
+		{
+			name: "legacy JSON array tracking annotation preserves owned and deletes stale taint",
+			node: builder.Node("").
+				WithAnnotations(map[string]string{
+					clusterv1.TaintsFromMachineAnnotation: `[{"key":"existing-always","value":"existing-always-value","effect":"NoExecute"},{"key":"stale-taint","value":"old","effect":"NoSchedule","timeAdded":"2026-12-17T08:00:00Z"}]`,
+				}).
+				WithTaints(
+					convertMachineTaintToCoreV1Taint(existingAlwaysTaint),
+					corev1.Taint{Key: "stale-taint", Value: "old", Effect: corev1.TaintEffectNoSchedule},
+				).Build(),
+			machineTaints:      []clusterv1.MachineTaint{existingAlwaysTaint},
+			expectedTaints:     []corev1.Taint{convertMachineTaintToCoreV1Taint(existingAlwaysTaint)},
+			expectedAnnotation: "existing-always:NoExecute",
+			expectChanged:      true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

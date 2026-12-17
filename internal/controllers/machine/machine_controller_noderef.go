@@ -18,6 +18,7 @@ package machine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -465,9 +466,24 @@ func marshalMachineTaintsAnnotation(ownedTaints sets.Set[string]) string {
 }
 
 // unmarshalMachineTaintsAnnotation unmarshals the tracking annotation value.
+// It also handles legacy JSON-encoded values written by earlier Alauda CAPI forks
+// ("null", "[]", or a JSON array of corev1.Taint).
 func unmarshalMachineTaintsAnnotation(annotationValue string) sets.Set[string] {
-	if annotationValue == "" {
+	if annotationValue == "" || annotationValue == "null" {
 		return nil
+	}
+	if strings.HasPrefix(annotationValue, "[") {
+		var legacyTaints []corev1.Taint
+		if err := json.Unmarshal([]byte(annotationValue), &legacyTaints); err == nil {
+			ownedTaints := sets.New[string]()
+			for _, t := range legacyTaints {
+				if t.Key == "" || t.Effect == "" {
+					continue
+				}
+				ownedTaints.Insert(fmt.Sprintf("%s:%s", t.Key, t.Effect))
+			}
+			return ownedTaints
+		}
 	}
 
 	return sets.New(strings.Split(annotationValue, ",")...)
