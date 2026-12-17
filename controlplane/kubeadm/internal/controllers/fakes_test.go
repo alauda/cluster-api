@@ -79,13 +79,15 @@ type fakeWorkloadCluster struct {
 	KubeadmConfigExist         bool
 	APIServerCertificateExpiry *time.Time
 
-	forwardEtcdLeadershipCalled int
-	forwardEtcdLeadershipErr    error
-	removeEtcdMemberCalled      int
+	forwardEtcdLeadershipCalled      int
+	forwardEtcdLeadershipRemediation bool
+	forwardEtcdLeadershipErr         error
+	removeEtcdMemberCalled           int
 }
 
-func (f *fakeWorkloadCluster) ForwardEtcdLeadership(_ context.Context, _ *clusterv1.Machine, leaderCandidate *clusterv1.Machine, _ []*internal.Node, _ bool) error {
+func (f *fakeWorkloadCluster) ForwardEtcdLeadership(_ context.Context, _ *clusterv1.Machine, leaderCandidate *clusterv1.Machine, _ []*internal.Node, remediation bool) error {
 	f.forwardEtcdLeadershipCalled++
+	f.forwardEtcdLeadershipRemediation = remediation
 	if leaderCandidate == nil {
 		return errors.New("leaderCandidate is nil")
 	}

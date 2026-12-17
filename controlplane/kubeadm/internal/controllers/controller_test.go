@@ -3678,13 +3678,15 @@ func TestKubeadmControlPlaneReconciler_reconcilePreTerminateHook(t *testing.T) {
 	}
 
 	tests := []struct {
-		name                            string
-		controlPlane                    *internal.ControlPlane
-		wantResult                      ctrl.Result
-		wantErr                         string
-		wantForwardEtcdLeadershipCalled int
-		wantRemoveEtcdMemberCalled      int
-		wantMachineAnnotations          map[string]map[string]string
+		name                                 string
+		controlPlane                         *internal.ControlPlane
+		forwardEtcdLeadershipErr             error
+		wantResult                           ctrl.Result
+		wantErr                              string
+		wantForwardEtcdLeadershipCalled      int
+		wantForwardEtcdLeadershipRemediation bool
+		wantRemoveEtcdMemberCalled           int
+		wantMachineAnnotations               map[string]map[string]string
 	}{
 		{
 			name: "Do nothing if there are no deleting Machines",
@@ -4005,6 +4007,64 @@ func TestKubeadmControlPlaneReconciler_reconcilePreTerminateHook(t *testing.T) {
 				deletingMachineWithKCPPreTerminateHook.Name: nil, // pre-terminate hook has been removed
 			},
 		},
+		{
+			name: "Skip forward etcd leadership, remove member and remove pre-terminate hook when remediating an unreachable etcd leader",
+			controlPlane: &internal.ControlPlane{
+				Cluster: cluster,
+				KCP: &controlplanev1.KubeadmControlPlane{
+					Spec: controlplanev1.KubeadmControlPlaneSpec{
+						Version: "v1.31.0",
+					},
+				},
+				Machines: collections.Machines{
+					machine.Name: machine,
+					deletingMachineWithKCPPreTerminateHook.Name: func() *clusterv1.Machine {
+						m := deletingMachineWithKCPPreTerminateHook.DeepCopy()
+						conditions.Set(m, metav1.Condition{Type: clusterv1.MachineDeletingCondition, Status: metav1.ConditionTrue, Reason: clusterv1.MachineDeletingWaitingForPreTerminateHookReason})
+						conditions.Set(m, metav1.Condition{Type: clusterv1.MachineOwnerRemediatedCondition, Status: metav1.ConditionFalse, Reason: controlplanev1.KubeadmControlPlaneMachineRemediationMachineDeletingReason})
+						return m
+					}(),
+				},
+			},
+			forwardEtcdLeadershipErr:             internal.ErrRemediationNodeIsEtcdLeader,
+			wantForwardEtcdLeadershipCalled:      1,
+			wantForwardEtcdLeadershipRemediation: true,
+			wantRemoveEtcdMemberCalled:           1,
+			wantResult:                           ctrl.Result{RequeueAfter: deleteRequeueAfter},
+			wantMachineAnnotations: map[string]map[string]string{
+				machine.Name: machine.Annotations, // unchanged
+				deletingMachineWithKCPPreTerminateHook.Name: nil, // pre-terminate hook has been removed
+			},
+		},
+		{
+			name: "Fail pre-terminate hook when ForwardEtcdLeadership returns error for a non-remediated Machine",
+			controlPlane: &internal.ControlPlane{
+				Cluster: cluster,
+				KCP: &controlplanev1.KubeadmControlPlane{
+					Spec: controlplanev1.KubeadmControlPlaneSpec{
+						Version: "v1.31.0",
+					},
+				},
+				Machines: collections.Machines{
+					machine.Name: machine,
+					deletingMachineWithKCPPreTerminateHook.Name: func() *clusterv1.Machine {
+						m := deletingMachineWithKCPPreTerminateHook.DeepCopy()
+						conditions.Set(m, metav1.Condition{Type: clusterv1.MachineDeletingCondition, Status: metav1.ConditionTrue, Reason: clusterv1.MachineDeletingWaitingForPreTerminateHookReason})
+						return m
+					}(),
+				},
+			},
+			forwardEtcdLeadershipErr:             internal.ErrRemediationNodeIsEtcdLeader,
+			wantErr:                              "failed to move leadership to candidate Machine",
+			wantForwardEtcdLeadershipCalled:      1,
+			wantForwardEtcdLeadershipRemediation: false,
+			wantRemoveEtcdMemberCalled:           0,
+			wantResult:                           ctrl.Result{},
+			wantMachineAnnotations: map[string]map[string]string{
+				machine.Name:                                machine.Annotations,                                // unchanged
+				deletingMachineWithKCPPreTerminateHook.Name: deletingMachineWithKCPPreTerminateHook.Annotations, // unchanged
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -4021,7 +4081,9 @@ func TestKubeadmControlPlaneReconciler_reconcilePreTerminateHook(t *testing.T) {
 				Client: fakeClient,
 			}
 
-			workloadCluster := fakeWorkloadCluster{}
+			workloadCluster := fakeWorkloadCluster{
+				forwardEtcdLeadershipErr: tt.forwardEtcdLeadershipErr,
+			}
 			tt.controlPlane.InjectTestManagementCluster(&fakeManagementCluster{
 				Workload: &workloadCluster,
 			})
@@ -4031,13 +4093,16 @@ func TestKubeadmControlPlaneReconciler_reconcilePreTerminateHook(t *testing.T) {
 			res, err := r.reconcilePreTerminateHook(ctx, tt.controlPlane)
 			if tt.wantErr != "" {
 				g.Expect(err).To(HaveOccurred())
-				g.Expect(err.Error()).To(Equal(err.Error()))
+				g.Expect(err.Error()).To(ContainSubstring(tt.wantErr))
 			} else {
 				g.Expect(err).ToNot(HaveOccurred())
 			}
 			g.Expect(res).To(Equal(tt.wantResult))
 
 			g.Expect(workloadCluster.forwardEtcdLeadershipCalled).To(Equal(tt.wantForwardEtcdLeadershipCalled))
+			if tt.wantForwardEtcdLeadershipCalled > 0 {
+				g.Expect(workloadCluster.forwardEtcdLeadershipRemediation).To(Equal(tt.wantForwardEtcdLeadershipRemediation))
+			}
 			g.Expect(workloadCluster.removeEtcdMemberCalled).To(Equal(tt.wantRemoveEtcdMemberCalled))
 
 			machineList := &clusterv1.MachineList{}

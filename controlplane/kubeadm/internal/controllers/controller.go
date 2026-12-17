@@ -1510,7 +1510,15 @@ func (r *KubeadmControlPlaneReconciler) reconcilePreTerminateHook(ctx context.Co
 	// triggered in another way (e.g. a user running kubectl delete machine)
 	etcdLeaderCandidate := controlPlane.Machines.Filter(collections.Not(collections.HasDeletionTimestamp)).Newest()
 	if etcdLeaderCandidate != nil {
-		if err := workloadCluster.ForwardEtcdLeadership(ctx, deletingMachine, etcdLeaderCandidate, controlPlane.Nodes, false); err != nil {
+		remediation := conditions.IsFalse(deletingMachine, clusterv1.MachineOwnerRemediatedCondition)
+		err := workloadCluster.ForwardEtcdLeadership(ctx, deletingMachine, etcdLeaderCandidate, controlPlane.Nodes, remediation)
+		if remediation && errors.Is(err, internal.ErrRemediationNodeIsEtcdLeader) {
+			// The Machine being remediated hosts the etcd leader (or is not an etcd member): do not try to connect
+			// to the leader, it might be unreachable; etcd elects a new leader once the member is removed.
+			log.Info("Skipping etcd leadership forward for the Machine being remediated", "reason", err.Error(), "candidate", klog.KObj(etcdLeaderCandidate))
+			err = nil
+		}
+		if err != nil {
 			return ctrl.Result{}, errors.Wrapf(err, "failed to move leadership to candidate Machine %s", etcdLeaderCandidate.Name)
 		}
 	} else {
