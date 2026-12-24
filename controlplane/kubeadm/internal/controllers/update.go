@@ -27,6 +27,7 @@ import (
 	bootstrapv1 "sigs.k8s.io/cluster-api/api/bootstrap/kubeadm/v1beta2"
 	controlplanev1 "sigs.k8s.io/cluster-api/api/controlplane/kubeadm/v1beta2"
 	"sigs.k8s.io/cluster-api/controlplane/kubeadm/internal"
+	runtimelib "sigs.k8s.io/cluster-api/controlplane/kubeadm/internal/runtime"
 	"sigs.k8s.io/cluster-api/feature"
 	"sigs.k8s.io/cluster-api/util/collections"
 )
@@ -57,34 +58,50 @@ func (r *KubeadmControlPlaneReconciler) updateControlPlane(
 		return ctrl.Result{}, errors.Wrap(err, "failed to update control plane: failed to set cluster-admin ClusterRoleBinding for kubeadm")
 	}
 
-	kubeadmCMMutators := make([]func(*bootstrapv1.ClusterConfiguration), 0)
+	binding, runtimeResult, err := r.prepareRuntimeBootstrap(ctx, controlPlane)
+	if err != nil || !runtimeResult.IsZero() {
+		return runtimeResult, err
+	}
+	kubeadmCMMutators := make([]func(*bootstrapv1.ClusterConfiguration) error, 0)
+	appendLegacy := func(mutator func(*bootstrapv1.ClusterConfiguration)) {
+		kubeadmCMMutators = append(kubeadmCMMutators, func(c *bootstrapv1.ClusterConfiguration) error {
+			mutator(c)
+			return nil
+		})
+	}
 
 	if controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.IsDefined() {
 		// Get the imageRepository or the correct value if nothing is set and a migration is necessary.
 		imageRepository := internal.ImageRepositoryFromClusterConfig(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration)
 
-		kubeadmCMMutators = append(kubeadmCMMutators,
-			workloadCluster.UpdateImageRepositoryInKubeadmConfigMap(imageRepository),
-			workloadCluster.UpdateFeatureGatesInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec, parsedVersion),
-			workloadCluster.UpdateAPIServerInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.APIServer),
-			workloadCluster.UpdateControllerManagerInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.ControllerManager),
-			workloadCluster.UpdateSchedulerInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.Scheduler),
-			workloadCluster.UpdateCertificateValidityPeriodDays(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.CertificateValidityPeriodDays),
-			workloadCluster.UpdateEncryptionAlgorithm(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.EncryptionAlgorithm))
+		appendLegacy(workloadCluster.UpdateImageRepositoryInKubeadmConfigMap(imageRepository))
+		appendLegacy(workloadCluster.UpdateFeatureGatesInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec, parsedVersion))
+		if binding != nil && binding.Phase == runtimelib.PhaseAdoptedManaged {
+			kubeadmCMMutators = append(kubeadmCMMutators, workloadCluster.UpdateAPIServerInKubeadmConfigMapWithManagedArgs(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.APIServer, binding.ManagedArgs))
+		} else {
+			appendLegacy(workloadCluster.UpdateAPIServerInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.APIServer))
+		}
+		appendLegacy(workloadCluster.UpdateControllerManagerInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.ControllerManager))
+		appendLegacy(workloadCluster.UpdateSchedulerInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.Scheduler))
+		appendLegacy(workloadCluster.UpdateCertificateValidityPeriodDays(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.CertificateValidityPeriodDays))
+		appendLegacy(workloadCluster.UpdateEncryptionAlgorithm(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.EncryptionAlgorithm))
 
 		// Etcd local and external are mutually exclusive and they cannot be switched, once set.
 		if controlPlane.IsEtcdManaged() {
-			kubeadmCMMutators = append(kubeadmCMMutators,
-				workloadCluster.UpdateEtcdLocalInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.Etcd.Local))
+			appendLegacy(workloadCluster.UpdateEtcdLocalInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.Etcd.Local))
 		} else {
-			kubeadmCMMutators = append(kubeadmCMMutators,
-				workloadCluster.UpdateEtcdExternalInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.Etcd.External))
+			appendLegacy(workloadCluster.UpdateEtcdExternalInKubeadmConfigMap(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.Etcd.External))
 		}
 	}
 
 	// collectively update Kubeadm config map
-	if err = workloadCluster.UpdateClusterConfiguration(ctx, parsedVersion, kubeadmCMMutators...); err != nil {
+	if err = workloadCluster.UpdateClusterConfigurationE(ctx, parsedVersion, kubeadmCMMutators...); err != nil {
 		return ctrl.Result{}, errors.Wrapf(err, "failed to update control plane")
+	}
+	if binding != nil && binding.Phase == runtimelib.PhaseAdoptedManaged {
+		if err := workloadCluster.VerifyManagedAPIServerArgs(ctx, binding.ManagedArgs); err != nil {
+			return ctrl.Result{}, errors.Wrap(err, "kubeadm-config changed after ACP managed merge")
+		}
 	}
 
 	switch controlPlane.KCP.Spec.Rollout.Strategy.Type {

@@ -48,15 +48,18 @@ type KubeadmConfigReconciler struct {
 
 	// TokenTTL is the amount of time a bootstrap token (and therefore a KubeadmConfig) will be valid.
 	TokenTTL time.Duration
+	// ControlPlaneMaterialTokenTTL is the lifetime of temporary material-fetch credentials.
+	ControlPlaneMaterialTokenTTL time.Duration
 }
 
 // SetupWithManager sets up the reconciler with the Manager.
 func (r *KubeadmConfigReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager, options controller.Options) error {
 	return (&kubeadmbootstrapcontrollers.KubeadmConfigReconciler{
-		Client:              r.Client,
-		SecretCachingClient: r.SecretCachingClient,
-		ClusterCache:        r.ClusterCache,
-		WatchFilterValue:    r.WatchFilterValue,
-		TokenTTL:            r.TokenTTL,
+		Client:                       r.Client,
+		SecretCachingClient:          r.SecretCachingClient,
+		ClusterCache:                 r.ClusterCache,
+		WatchFilterValue:             r.WatchFilterValue,
+		TokenTTL:                     r.TokenTTL,
+		ControlPlaneMaterialTokenTTL: r.ControlPlaneMaterialTokenTTL,
 	}).SetupWithManager(ctx, mgr, options)
 }

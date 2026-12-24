@@ -42,10 +42,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
+	configv1 "code.alauda.io/acp/library/platform-apis/config/v1"
+	platformcontrolplanev1alpha1 "code.alauda.io/acp/library/platform-apis/controlplane/v1alpha1"
 	bootstrapv1beta1 "sigs.k8s.io/cluster-api/api/bootstrap/kubeadm/v1beta1"
 	bootstrapv1 "sigs.k8s.io/cluster-api/api/bootstrap/kubeadm/v1beta2"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	kubeadmbootstrapcontrollers "sigs.k8s.io/cluster-api/bootstrap/kubeadm/controllers"
+	bootstrapruntime "sigs.k8s.io/cluster-api/bootstrap/kubeadm/internal/runtime"
 	"sigs.k8s.io/cluster-api/bootstrap/kubeadm/internal/setup"
 	"sigs.k8s.io/cluster-api/bootstrap/kubeadm/internal/webhooks"
 	"sigs.k8s.io/cluster-api/controllers/clustercache"
@@ -85,10 +88,11 @@ var (
 	managerOptions              = flags.ManagerOptions{}
 	logOptions                  = logs.NewOptions()
 	// CABPK specific flags.
-	clusterCacheConcurrency  int
-	kubeadmConfigConcurrency int
-	skipCRDMigrationPhases   []string
-	tokenTTL                 time.Duration
+	clusterCacheConcurrency      int
+	kubeadmConfigConcurrency     int
+	skipCRDMigrationPhases       []string
+	tokenTTL                     time.Duration
+	controlPlaneMaterialTokenTTL time.Duration
 )
 
 func init() {
@@ -97,6 +101,8 @@ func init() {
 	_ = clusterv1.AddToScheme(scheme)
 	_ = bootstrapv1beta1.AddToScheme(scheme)
 	_ = bootstrapv1.AddToScheme(scheme)
+	_ = configv1.AddToScheme(scheme)
+	_ = platformcontrolplanev1alpha1.AddToScheme(scheme)
 }
 
 // InitFlags initializes the flags.
@@ -156,6 +162,9 @@ func InitFlags(fs *pflag.FlagSet) {
 
 	fs.DurationVar(&tokenTTL, "bootstrap-token-ttl", kubeadmbootstrapcontrollers.DefaultTokenTTL,
 		"The amount of time the bootstrap token will be valid")
+
+	fs.DurationVar(&controlPlaneMaterialTokenTTL, "control-plane-material-token-ttl", bootstrapruntime.DefaultMaterialTokenTTL,
+		"The amount of time a per-machine control-plane material token will be valid")
 
 	fs.IntVar(&webhookPort, "webhook-port", 9443,
 		"Webhook Server port")
@@ -333,11 +342,12 @@ func setupReconcilers(ctx context.Context, mgr ctrl.Manager) {
 	}
 
 	if err := (&kubeadmbootstrapcontrollers.KubeadmConfigReconciler{
-		Client:              mgr.GetClient(),
-		SecretCachingClient: secretCachingClient,
-		ClusterCache:        clusterCache,
-		WatchFilterValue:    watchFilterValue,
-		TokenTTL:            tokenTTL,
+		Client:                       mgr.GetClient(),
+		SecretCachingClient:          secretCachingClient,
+		ClusterCache:                 clusterCache,
+		WatchFilterValue:             watchFilterValue,
+		TokenTTL:                     tokenTTL,
+		ControlPlaneMaterialTokenTTL: controlPlaneMaterialTokenTTL,
 	}).SetupWithManager(ctx, mgr, concurrency(kubeadmConfigConcurrency)); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "KubeadmConfig")
 		os.Exit(1)

@@ -39,6 +39,8 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	kubeadmlib "code.alauda.io/acp/library/acp-platform-lib/pkg/controlplane/kubeadm"
+	cpv1alpha1 "code.alauda.io/acp/library/platform-apis/controlplane/v1alpha1"
 	bootstrapv1 "sigs.k8s.io/cluster-api/api/bootstrap/kubeadm/v1beta2"
 	controlplanev1 "sigs.k8s.io/cluster-api/api/controlplane/kubeadm/v1beta2"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -80,6 +82,7 @@ type WorkloadCluster interface {
 	UpdateEtcdLocalInKubeadmConfigMap(localEtcd bootstrapv1.LocalEtcd) func(*bootstrapv1.ClusterConfiguration)
 	UpdateEtcdExternalInKubeadmConfigMap(externalEtcd bootstrapv1.ExternalEtcd) func(*bootstrapv1.ClusterConfiguration)
 	UpdateAPIServerInKubeadmConfigMap(apiServer bootstrapv1.APIServer) func(*bootstrapv1.ClusterConfiguration)
+	UpdateAPIServerInKubeadmConfigMapWithManagedArgs(apiServer bootstrapv1.APIServer, managedArgs []cpv1alpha1.ManagedArg) func(*bootstrapv1.ClusterConfiguration) error
 	UpdateControllerManagerInKubeadmConfigMap(controllerManager bootstrapv1.ControllerManager) func(*bootstrapv1.ClusterConfiguration)
 	UpdateSchedulerInKubeadmConfigMap(scheduler bootstrapv1.Scheduler) func(*bootstrapv1.ClusterConfiguration)
 	UpdateCertificateValidityPeriodDays(certificateValidityPeriodDays int32) func(*bootstrapv1.ClusterConfiguration)
@@ -90,6 +93,8 @@ type WorkloadCluster interface {
 	ForwardEtcdLeadership(ctx context.Context, machine *clusterv1.Machine, leaderCandidate *clusterv1.Machine, nodes []*Node, remediation bool) error
 	EnsureKubeadmPermissions(ctx context.Context, version semver.Version) error
 	UpdateClusterConfiguration(ctx context.Context, version semver.Version, mutators ...func(*bootstrapv1.ClusterConfiguration)) error
+	UpdateClusterConfigurationE(ctx context.Context, version semver.Version, mutators ...func(*bootstrapv1.ClusterConfiguration) error) error
+	VerifyManagedAPIServerArgs(ctx context.Context, desired []cpv1alpha1.ManagedArg) error
 }
 
 // Workload defines operations on workload clusters.
@@ -147,6 +152,27 @@ func (w *Workload) UpdateAPIServerInKubeadmConfigMap(apiServer bootstrapv1.APISe
 	}
 }
 
+// UpdateAPIServerInKubeadmConfigMapWithManagedArgs changes only ACP-owned flags while retaining
+// unrelated kubeadm arguments and their order. The caller must verify the persisted object after Update.
+func (w *Workload) UpdateAPIServerInKubeadmConfigMapWithManagedArgs(apiServer bootstrapv1.APIServer, managedArgs []cpv1alpha1.ManagedArg) func(*bootstrapv1.ClusterConfiguration) error {
+	return func(c *bootstrapv1.ClusterConfiguration) error {
+		existing := make([]kubeadmlib.Arg, 0, len(c.APIServer.ExtraArgs))
+		for _, arg := range c.APIServer.ExtraArgs {
+			existing = append(existing, kubeadmlib.Arg{Name: arg.Name, Value: ptr.Deref(arg.Value, "")})
+		}
+		merged, err := kubeadmlib.MergeManagedArgs(existing, managedArgs)
+		if err != nil {
+			return err
+		}
+		apiServer.ExtraArgs = make([]bootstrapv1.Arg, 0, len(merged.Args))
+		for _, arg := range merged.Args {
+			apiServer.ExtraArgs = append(apiServer.ExtraArgs, bootstrapv1.Arg{Name: arg.Name, Value: ptr.To(arg.Value)})
+		}
+		c.APIServer = apiServer
+		return nil
+	}
+}
+
 // UpdateControllerManagerInKubeadmConfigMap updates controller manager configuration in kubeadm config map.
 func (w *Workload) UpdateControllerManagerInKubeadmConfigMap(controllerManager bootstrapv1.ControllerManager) func(*bootstrapv1.ClusterConfiguration) {
 	return func(c *bootstrapv1.ClusterConfiguration) {
@@ -180,36 +206,43 @@ func (w *Workload) UpdateEncryptionAlgorithm(encryptionAlgorithm bootstrapv1.Enc
 // data are converted back into the Kubeadm API version in use for the target Kubernetes version and the
 // kubeadm-config ConfigMap updated.
 func (w *Workload) UpdateClusterConfiguration(ctx context.Context, version semver.Version, mutators ...func(*bootstrapv1.ClusterConfiguration)) error {
+	wrapped := make([]func(*bootstrapv1.ClusterConfiguration) error, 0, len(mutators))
+	for _, mutator := range mutators {
+		wrapped = append(wrapped, func(c *bootstrapv1.ClusterConfiguration) error {
+			mutator(c)
+			return nil
+		})
+	}
+	return w.UpdateClusterConfigurationE(ctx, version, wrapped...)
+}
+
+func (w *Workload) UpdateClusterConfigurationE(ctx context.Context, version semver.Version, mutators ...func(*bootstrapv1.ClusterConfiguration) error) error {
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		key := client.ObjectKey{Name: kubeadmConfigKey, Namespace: metav1.NamespaceSystem}
 		configMap, err := w.getConfigMap(ctx, key)
 		if err != nil {
 			return errors.Wrap(err, "failed to get kubeadmConfigMap")
 		}
-
 		currentData, ok := configMap.Data[clusterConfigurationKey]
 		if !ok {
 			return errors.Errorf("unable to find %q in the kubeadm-config ConfigMap", clusterConfigurationKey)
 		}
-
 		currentObj, currentUpstreamData, err := kubeadmtypes.UnmarshalClusterConfiguration(currentData)
 		if err != nil {
 			return errors.Wrapf(err, "unable to decode %q in the kubeadm-config ConfigMap's from YAML", clusterConfigurationKey)
 		}
-
 		updatedObj := currentObj.DeepCopy()
 		for i := range mutators {
-			mutators[i](updatedObj)
+			if err := mutators[i](updatedObj); err != nil {
+				return err
+			}
 		}
-
 		updatedUpstreamData := currentUpstreamData.Clone()
-
 		desiredKubernetesVersion := fmt.Sprintf("v%s", version.String())
 		currentKubernetesVersion := ptr.Deref(currentUpstreamData.KubernetesVersion, "")
 		if currentKubernetesVersion != desiredKubernetesVersion {
 			updatedUpstreamData.KubernetesVersion = ptr.To(desiredKubernetesVersion)
 		}
-
 		if !reflect.DeepEqual(currentObj, updatedObj) || !reflect.DeepEqual(currentUpstreamData, updatedUpstreamData) {
 			updatedData, err := kubeadmtypes.MarshalClusterConfigurationForVersion(updatedObj, version, updatedUpstreamData)
 			if err != nil {
@@ -222,6 +255,25 @@ func (w *Workload) UpdateClusterConfiguration(ctx context.Context, version semve
 		}
 		return nil
 	})
+}
+
+// VerifyManagedAPIServerArgs performs a live read after a kubeadm-config write. This is intentionally
+// separate from the mutator so a resource-version race cannot be mistaken for a successful lock binding.
+func (w *Workload) VerifyManagedAPIServerArgs(ctx context.Context, desired []cpv1alpha1.ManagedArg) error {
+	configMap, err := w.getConfigMap(ctx, client.ObjectKey{Name: kubeadmConfigKey, Namespace: metav1.NamespaceSystem})
+	if err != nil {
+		return err
+	}
+	currentObj, _, err := kubeadmtypes.UnmarshalClusterConfiguration(configMap.Data[clusterConfigurationKey])
+	if err != nil {
+		return err
+	}
+	actual := make([]kubeadmlib.Arg, 0, len(currentObj.APIServer.ExtraArgs))
+	for _, arg := range currentObj.APIServer.ExtraArgs {
+		actual = append(actual, kubeadmlib.Arg{Name: arg.Name, Value: ptr.Deref(arg.Value, "")})
+	}
+	spec := cpv1alpha1.ControlPlaneRevisionSpec{APIServer: cpv1alpha1.APIServerRevisionSpec{ManagedArgs: desired}}
+	return kubeadmlib.VerifyMatchesRevision(actual, spec)
 }
 
 // HasKubeadmConfig returns if the cluster has the kubeadm-config ConfigMap.

@@ -33,8 +33,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
+	cpv1alpha1 "code.alauda.io/acp/library/platform-apis/controlplane/v1alpha1"
 	bootstrapv1 "sigs.k8s.io/cluster-api/api/bootstrap/kubeadm/v1beta2"
 	controlplanev1 "sigs.k8s.io/cluster-api/api/controlplane/kubeadm/v1beta2"
+	kubeadmtypes "sigs.k8s.io/cluster-api/bootstrap/kubeadm/types"
 	"sigs.k8s.io/cluster-api/controlplane/kubeadm/internal/desiredstate"
 	utilyaml "sigs.k8s.io/cluster-api/util/yaml"
 )
@@ -1123,4 +1125,44 @@ func newKubeProxyDSWithImage(image string) appsv1.DaemonSet {
 	ds := newKubeProxyDS()
 	ds.Spec.Template.Spec.Containers[0].Image = image
 	return ds
+}
+
+func TestUpdateAPIServerWithManagedArgsPreservesUnmanagedArgs(t *testing.T) {
+	g := NewWithT(t)
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: kubeadmConfigKey, Namespace: metav1.NamespaceSystem},
+		Data: map[string]string{clusterConfigurationKey: utilyaml.Raw(`
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+kubernetesVersion: v1.32.0
+apiServer:
+  extraArgs:
+  - name: encryption-provider-config
+    value: /etc/kubernetes/encryption.conf
+  - name: tls-min-version
+    value: VersionTLS12
+  - name: tls-sni-cert-key
+    value: /etc/kubernetes/pki/acp/a.crt,/etc/kubernetes/pki/acp/a.key:a.example.com
+  - name: audit-policy-file
+    value: /etc/kubernetes/audit.yaml
+`)},
+	}
+	w := &Workload{Client: fake.NewClientBuilder().WithObjects(cm).Build()}
+	mutator := w.UpdateAPIServerInKubeadmConfigMapWithManagedArgs(bootstrapv1.APIServer{}, []cpv1alpha1.ManagedArg{
+		{Name: "tls-min-version", Value: "VersionTLS13"},
+		{Name: "tls-sni-cert-key", Value: "/etc/kubernetes/pki/acp/b.crt,/etc/kubernetes/pki/acp/b.key:b.example.com"},
+	})
+	g.Expect(w.UpdateClusterConfigurationE(ctx, semver.MustParse("1.32.0"), mutator)).To(Succeed())
+	var got corev1.ConfigMap
+	g.Expect(w.Client.Get(ctx, client.ObjectKey{Name: kubeadmConfigKey, Namespace: metav1.NamespaceSystem}, &got)).To(Succeed())
+	obj, _, err := kubeadmtypes.UnmarshalClusterConfiguration(got.Data[clusterConfigurationKey])
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(obj.APIServer.ExtraArgs).To(HaveLen(4))
+	g.Expect(obj.APIServer.ExtraArgs[0].Name).To(Equal("encryption-provider-config"))
+	g.Expect(ptr.Deref(obj.APIServer.ExtraArgs[0].Value, "")).To(Equal("/etc/kubernetes/encryption.conf"))
+	g.Expect(obj.APIServer.ExtraArgs[1].Name).To(Equal("tls-min-version"))
+	g.Expect(ptr.Deref(obj.APIServer.ExtraArgs[1].Value, "")).To(Equal("VersionTLS13"))
+	g.Expect(obj.APIServer.ExtraArgs[2].Name).To(Equal("tls-sni-cert-key"))
+	g.Expect(obj.APIServer.ExtraArgs[3].Name).To(Equal("audit-policy-file"))
+	g.Expect(w.VerifyManagedAPIServerArgs(ctx, []cpv1alpha1.ManagedArg{{Name: "tls-min-version", Value: "VersionTLS13"}, {Name: "tls-sni-cert-key", Value: "/etc/kubernetes/pki/acp/b.crt,/etc/kubernetes/pki/acp/b.key:b.example.com"}})).To(Succeed())
 }

@@ -43,12 +43,17 @@ import (
 func (r *KubeadmControlPlaneReconciler) initializeControlPlane(ctx context.Context, controlPlane *internal.ControlPlane) (ctrl.Result, error) {
 	log := ctrl.LoggerFrom(ctx)
 
+	binding, runtimeResult, err := r.prepareRuntimeBootstrap(ctx, controlPlane)
+	if err != nil || !runtimeResult.IsZero() {
+		return runtimeResult, err
+	}
+
 	fd, err := controlPlane.NextFailureDomainForScaleUp(ctx)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 
-	newMachine, err := r.cloneConfigsAndGenerateMachine(ctx, controlPlane.Cluster, controlPlane.KCP, false, fd)
+	newMachine, err := r.cloneConfigsAndGenerateMachineWithRuntime(ctx, controlPlane.Cluster, controlPlane.KCP, false, fd, binding)
 	if err != nil {
 		log.Error(err, "Failed to create initial control plane Machine")
 		r.recorder.Eventf(controlPlane.KCP, corev1.EventTypeWarning, "FailedInitialization", "Failed to create initial control plane Machine for cluster %s control plane: %v", klog.KObj(controlPlane.Cluster), err)
@@ -82,12 +87,20 @@ func (r *KubeadmControlPlaneReconciler) scaleUpControlPlane(ctx context.Context,
 		return result, nil
 	}
 
+	binding, runtimeResult, err := r.prepareRuntimeBootstrap(ctx, controlPlane)
+	if err != nil || !runtimeResult.IsZero() {
+		return runtimeResult, err
+	}
+	if err := r.syncUnadoptedRuntimeArgs(ctx, controlPlane, binding); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	fd, err := controlPlane.NextFailureDomainForScaleUp(ctx)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 
-	newMachine, err := r.cloneConfigsAndGenerateMachine(ctx, controlPlane.Cluster, controlPlane.KCP, true, fd)
+	newMachine, err := r.cloneConfigsAndGenerateMachineWithRuntime(ctx, controlPlane.Cluster, controlPlane.KCP, true, fd, binding)
 	if err != nil {
 		log.Error(err, "Failed to create additional control plane Machine")
 		r.recorder.Eventf(controlPlane.KCP, corev1.EventTypeWarning, "FailedScaleUp", "Failed to create additional control plane Machine for cluster % control plane: %v", klog.KObj(controlPlane.Cluster), err)

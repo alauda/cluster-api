@@ -24,6 +24,7 @@ import (
 	"github.com/pkg/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	cpv1alpha1 "code.alauda.io/acp/library/platform-apis/controlplane/v1alpha1"
 	bootstrapv1 "sigs.k8s.io/cluster-api/api/bootstrap/kubeadm/v1beta2"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/controlplane/kubeadm/internal"
@@ -115,7 +116,16 @@ func (f *fakeWorkloadCluster) RemoveEtcdMember(_ context.Context, _ *etcd.Member
 	return nil
 }
 
+func (f *fakeWorkloadCluster) UpdateAPIServerInKubeadmConfigMapWithManagedArgs(apiServer bootstrapv1.APIServer, managedArgs []cpv1alpha1.ManagedArg) func(*bootstrapv1.ClusterConfiguration) error {
+	return func(*bootstrapv1.ClusterConfiguration) error { return nil }
+}
 func (f *fakeWorkloadCluster) UpdateClusterConfiguration(context.Context, semver.Version, ...func(*bootstrapv1.ClusterConfiguration)) error {
+	return nil
+}
+func (f *fakeWorkloadCluster) UpdateClusterConfigurationE(context.Context, semver.Version, ...func(*bootstrapv1.ClusterConfiguration) error) error {
+	return nil
+}
+func (f *fakeWorkloadCluster) VerifyManagedAPIServerArgs(context.Context, []cpv1alpha1.ManagedArg) error {
 	return nil
 }
 

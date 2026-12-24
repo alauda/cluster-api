@@ -27,6 +27,7 @@ import (
 
 	"sigs.k8s.io/cluster-api/controllers/clustercache"
 	kubeadmcontrolplanecontrollers "sigs.k8s.io/cluster-api/controlplane/kubeadm/internal/controllers"
+	runtimelib "sigs.k8s.io/cluster-api/controlplane/kubeadm/internal/runtime"
 	runtimeclient "sigs.k8s.io/cluster-api/exp/runtime/client"
 )
 
@@ -37,6 +38,7 @@ type KubeadmControlPlaneReconciler struct {
 	SecretCachingClient client.Client
 	RuntimeClient       runtimeclient.Client
 	ClusterCache        clustercache.ClusterCache
+	RuntimeHook         runtimelib.Hook
 
 	EtcdDialTimeout time.Duration
 	EtcdCallTimeout time.Duration
@@ -56,6 +58,7 @@ func (r *KubeadmControlPlaneReconciler) SetupWithManager(ctx context.Context, mg
 		SecretCachingClient:         r.SecretCachingClient,
 		RuntimeClient:               r.RuntimeClient,
 		ClusterCache:                r.ClusterCache,
+		RuntimeHook:                 r.RuntimeHook,
 		EtcdDialTimeout:             r.EtcdDialTimeout,
 		EtcdCallTimeout:             r.EtcdCallTimeout,
 		EtcdLogger:                  r.EtcdLogger,

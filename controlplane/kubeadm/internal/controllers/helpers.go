@@ -36,6 +36,7 @@ import (
 	"sigs.k8s.io/cluster-api/controllers/external"
 	"sigs.k8s.io/cluster-api/controlplane/kubeadm/internal"
 	"sigs.k8s.io/cluster-api/controlplane/kubeadm/internal/desiredstate"
+	runtimelib "sigs.k8s.io/cluster-api/controlplane/kubeadm/internal/runtime"
 	clientutil "sigs.k8s.io/cluster-api/internal/util/client"
 	"sigs.k8s.io/cluster-api/internal/util/ssa"
 	"sigs.k8s.io/cluster-api/util"
@@ -158,6 +159,10 @@ func (r *KubeadmControlPlaneReconciler) reconcileExternalReference(ctx context.C
 }
 
 func (r *KubeadmControlPlaneReconciler) cloneConfigsAndGenerateMachine(ctx context.Context, cluster *clusterv1.Cluster, kcp *controlplanev1.KubeadmControlPlane, isJoin bool, failureDomain string) (*clusterv1.Machine, error) {
+	return r.cloneConfigsAndGenerateMachineWithRuntime(ctx, cluster, kcp, isJoin, failureDomain, nil)
+}
+
+func (r *KubeadmControlPlaneReconciler) cloneConfigsAndGenerateMachineWithRuntime(ctx context.Context, cluster *clusterv1.Cluster, kcp *controlplanev1.KubeadmControlPlane, isJoin bool, failureDomain string, binding *runtimelib.LockBinding) (*clusterv1.Machine, error) {
 	var errs []error
 
 	machine, err := desiredstate.ComputeDesiredMachine(kcp, cluster, failureDomain, nil)
@@ -175,7 +180,7 @@ func (r *KubeadmControlPlaneReconciler) cloneConfigsAndGenerateMachine(ctx conte
 	machine.Spec.InfrastructureRef = infraRef
 
 	// Clone the bootstrap configuration
-	bootstrapConfig, bootstrapRef, err := r.createKubeadmConfig(ctx, kcp, cluster, isJoin, machine.Name)
+	bootstrapConfig, bootstrapRef, err := r.createKubeadmConfigWithRuntime(ctx, kcp, cluster, isJoin, machine.Name, binding)
 	if err != nil {
 		v1beta1conditions.MarkFalse(kcp, controlplanev1.MachinesCreatedV1Beta1Condition, controlplanev1.BootstrapTemplateCloningFailedV1Beta1Reason,
 			clusterv1.ConditionSeverityError, "%s", err.Error())
@@ -250,9 +255,18 @@ func (r *KubeadmControlPlaneReconciler) createInfraMachine(ctx context.Context, 
 }
 
 func (r *KubeadmControlPlaneReconciler) createKubeadmConfig(ctx context.Context, kcp *controlplanev1.KubeadmControlPlane, cluster *clusterv1.Cluster, isJoin bool, name string) (*bootstrapv1.KubeadmConfig, clusterv1.ContractVersionedObjectReference, error) {
+	return r.createKubeadmConfigWithRuntime(ctx, kcp, cluster, isJoin, name, nil)
+}
+
+func (r *KubeadmControlPlaneReconciler) createKubeadmConfigWithRuntime(ctx context.Context, kcp *controlplanev1.KubeadmControlPlane, cluster *clusterv1.Cluster, isJoin bool, name string, binding *runtimelib.LockBinding) (*bootstrapv1.KubeadmConfig, clusterv1.ContractVersionedObjectReference, error) {
 	kubeadmConfig, err := desiredstate.ComputeDesiredKubeadmConfig(kcp, cluster, isJoin, name, nil)
 	if err != nil {
 		return nil, clusterv1.ContractVersionedObjectReference{}, errors.Wrapf(err, "failed to create KubeadmConfig")
+	}
+	if binding != nil {
+		if err := runtimelib.WriteLockBinding(kubeadmConfig, *binding); err != nil {
+			return nil, clusterv1.ContractVersionedObjectReference{}, err
+		}
 	}
 
 	// Create the full object with capi-kubeadmcontrolplane.
@@ -262,6 +276,17 @@ func (r *KubeadmControlPlaneReconciler) createKubeadmConfig(ctx context.Context,
 	// memory usage by dropping managedFields before storing objects in the cache.
 	if err := ssa.Patch(ctx, r.Client, kcpManagerName, kubeadmConfig); err != nil {
 		return nil, clusterv1.ContractVersionedObjectReference{}, errors.Wrapf(err, "failed to create KubeadmConfig")
+	}
+	if binding != nil {
+		runtimeAnnotations := &unstructured.Unstructured{}
+		runtimeAnnotations.SetGroupVersionKind(bootstrapv1.GroupVersion.WithKind("KubeadmConfig"))
+		runtimeAnnotations.SetNamespace(kubeadmConfig.Namespace)
+		runtimeAnnotations.SetName(kubeadmConfig.Name)
+		runtimeAnnotations.SetUID(kubeadmConfig.UID)
+		runtimeAnnotations.SetAnnotations(kubeadmConfig.Annotations)
+		if err := ssa.Patch(ctx, r.Client, "capi-kubeadmcontrolplane-runtime", runtimeAnnotations); err != nil {
+			return nil, clusterv1.ContractVersionedObjectReference{}, errors.Wrapf(err, "failed to bind KubeadmConfig runtime annotations")
+		}
 	}
 
 	// Note: This field is only used for unit tests that use fake client because the fake client does not properly set resourceVersion

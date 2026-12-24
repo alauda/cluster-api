@@ -47,6 +47,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
+	configv1 "code.alauda.io/acp/library/platform-apis/config/v1"
+	platformcontrolplanev1alpha1 "code.alauda.io/acp/library/platform-apis/controlplane/v1alpha1"
 	bootstrapv1 "sigs.k8s.io/cluster-api/api/bootstrap/kubeadm/v1beta2"
 	controlplanev1beta1 "sigs.k8s.io/cluster-api/api/controlplane/kubeadm/v1beta1"
 	controlplanev1 "sigs.k8s.io/cluster-api/api/controlplane/kubeadm/v1beta2"
@@ -59,6 +61,7 @@ import (
 	"sigs.k8s.io/cluster-api/controllers/remote"
 	kubeadmcontrolplanecontrollers "sigs.k8s.io/cluster-api/controlplane/kubeadm/controllers"
 	"sigs.k8s.io/cluster-api/controlplane/kubeadm/internal/etcd"
+	runtimelib "sigs.k8s.io/cluster-api/controlplane/kubeadm/internal/runtime"
 	"sigs.k8s.io/cluster-api/controlplane/kubeadm/internal/setup"
 	kcpwebhooks "sigs.k8s.io/cluster-api/controlplane/kubeadm/webhooks"
 	runtimecatalog "sigs.k8s.io/cluster-api/exp/runtime/catalog"
@@ -120,6 +123,8 @@ func init() {
 	_ = bootstrapv1.AddToScheme(scheme)
 	_ = apiextensionsv1.AddToScheme(scheme)
 	_ = runtimev1.AddToScheme(scheme)
+	_ = configv1.AddToScheme(scheme)
+	_ = platformcontrolplanev1alpha1.AddToScheme(scheme)
 
 	// Register the RuntimeHook types into the catalog.
 	_ = runtimehooksv1.AddToCatalog(catalog)
@@ -441,6 +446,7 @@ func setupReconcilers(ctx context.Context, mgr ctrl.Manager) {
 		EtcdLogger:                  etcdLogger,
 		RemoteConditionsGracePeriod: remoteConditionsGracePeriod,
 		RuntimeClient:               runtimeClient,
+		RuntimeHook:                 runtimelib.NewHook("global-kcp", ""),
 	}).SetupWithManager(ctx, mgr, controller.Options{
 		MaxConcurrentReconciles: kubeadmControlPlaneConcurrency,
 		ReconciliationTimeout:   3 * time.Minute, // increase reconciliation timeout because the KubeadmControlPlaneReconciler tries to connect with all the etcd member, and times out if those operations might sum up.
