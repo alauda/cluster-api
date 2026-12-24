@@ -1,6 +1,11 @@
 package runtime
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -22,7 +27,7 @@ func TestRenderFetchScriptIsFailClosedAndSelfCleaning(t *testing.T) {
 		t.Fatalf("unexpected script file: %#v", file)
 	}
 	for _, want := range []string{
-		"trap 'rm -f -- /run/acp-bootstrap/fetch.kubeconfig' EXIT",
+		"rm -f -- /run/acp-bootstrap/fetch.kubeconfig",
 		"install -d -m 0700 /etc/kubernetes/pki/acp",
 		"metadata.uid",
 		"sha256sum -c",
@@ -38,6 +43,50 @@ func TestRenderFetchScriptIsFailClosedAndSelfCleaning(t *testing.T) {
 	}
 }
 
+func TestRenderFetchScriptBashSyntaxAndMockKubectl(t *testing.T) {
+	data := []byte("material")
+	sum := sha256.Sum256(data)
+	sha := hex.EncodeToString(sum[:])
+	file, _, err := RenderFetchScript(FetchSpec{SecretName: "apiserver-certs-abc", SecretUID: "secret-uid", Files: []cpv1alpha1.ManagedFileSpec{{Key: "client-ca.crt", Path: "/etc/kubernetes/pki/acp/client-ca.crt", SHA256: sha, Mode: "0644"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	script := strings.ReplaceAll(file.Content, "/run/acp-bootstrap", root)
+	script = strings.ReplaceAll(script, "/etc/kubernetes/pki/acp", filepath.Join(root, "pki"))
+	scriptPath := filepath.Join(root, "fetch-materials.sh")
+	if err := os.WriteFile(scriptPath, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("bash", "-n", scriptPath).Run(); err != nil {
+		t.Fatalf("bash -n: %v", err)
+	}
+	bin := filepath.Join(root, "bin")
+	if err := os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	mock := "#!/bin/bash\ncase \"$*\" in *metadata.uid*) printf secret-uid ;; *) printf bWF0ZXJpYWw= ;; esac\n"
+	mockPath := filepath.Join(bin, "kubectl")
+	if err := os.WriteFile(mockPath, []byte(mock), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", scriptPath)
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("mock fetch failed: %v\n%s", err, output)
+	}
+	installed, err := os.ReadFile(filepath.Join(root, "pki", "client-ca.crt"))
+	if err != nil || string(installed) != string(data) {
+		t.Fatalf("installed material = %q, err=%v", installed, err)
+	}
+	badMock := "#!/bin/bash\ncase \"$*\" in *metadata.uid*) printf wrong-uid ;; *) printf bWF0ZXJpYWw= ;; esac\n"
+	if err := os.WriteFile(mockPath, []byte(badMock), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("bash", scriptPath).Run(); err == nil {
+		t.Fatal("UID mismatch must fail closed")
+	}
+}
 func TestRenderFetchScriptRejectsUnsafeMaterialPath(t *testing.T) {
 	_, _, err := RenderFetchScript(FetchSpec{
 		SecretName: "apiserver-certs-abc",

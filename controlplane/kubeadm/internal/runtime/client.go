@@ -23,8 +23,9 @@ type WorkloadRuntimeClient interface {
 	GetRevision(ctx context.Context, name string) (*cpv1alpha1.ControlPlaneRevision, error)
 	GetMaterialSecretMeta(ctx context.Context, name string) (uid string, exists bool, err error)
 	GetLockLease(ctx context.Context) (*coordinationv1.Lease, error)
-	CreateOrUpdateLockLease(ctx context.Context, lease *coordinationv1.Lease) (*coordinationv1.Lease, error)
 	GetClusterState(ctx context.Context) (coord.ClusterState, error)
+	CreateOrUpdateLockLease(ctx context.Context, lease *coordinationv1.Lease) (*coordinationv1.Lease, error)
+	GetNode(ctx context.Context, name string) (*corev1.Node, error)
 	DeleteBootstrapIdentity(ctx context.Context, machineName string) error
 }
 
@@ -126,6 +127,18 @@ func (c *clusterCacheClient) CreateOrUpdateLockLease(ctx context.Context, lease 
 		return nil, err
 	}
 	return lease, nil
+}
+
+func (c *clusterCacheClient) GetNode(ctx context.Context, name string) (*corev1.Node, error) {
+	cl, err := c.getClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	node := &corev1.Node{}
+	if err := cl.Get(ctx, client.ObjectKey{Name: name}, node); err != nil {
+		return nil, err
+	}
+	return node, nil
 }
 
 func (c *clusterCacheClient) GetClusterState(ctx context.Context) (coord.ClusterState, error) {

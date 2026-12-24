@@ -5,6 +5,10 @@ import (
 	"reflect"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	coord "code.alauda.io/acp/library/acp-platform-lib/pkg/controlplane/coordination"
 	configv1 "code.alauda.io/acp/library/platform-apis/config/v1"
 	cpv1alpha1 "code.alauda.io/acp/library/platform-apis/controlplane/v1alpha1"
@@ -13,6 +17,7 @@ import (
 	bootstrapv1 "sigs.k8s.io/cluster-api/api/bootstrap/kubeadm/v1beta2"
 	controlplanev1 "sigs.k8s.io/cluster-api/api/controlplane/kubeadm/v1beta2"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/cluster-api/controllers/clustercache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -57,6 +62,32 @@ func TestRenderDefaultManagedArgsUsesReleaseLineDefaults(t *testing.T) {
 	}
 }
 
+func TestHookReconcileAdoptionSkipsDisconnectedCluster(t *testing.T) {
+	hook := NewHook("global-kcp", "cluster-uid")
+	_, err := hook.ReconcileAdoption(context.Background(), &clusterv1.Cluster{}, &fakeRuntimeClient{stateErr: clustercache.ErrClusterNotConnected})
+	if err != nil {
+		t.Fatalf("disconnected cluster must not block initialization: %v", err)
+	}
+}
+
+func TestHookPrepareBootstrapFailsClosedWhenAdoptedAPIServerIsMissing(t *testing.T) {
+	hook := NewHook("global-kcp", "cluster-uid")
+	cluster := &clusterv1.Cluster{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{cpv1alpha1.AnnotationRuntimeManaged: "true"}}}
+	_, _, err := hook.PrepareBootstrap(context.Background(), cluster, &controlplanev1.KubeadmControlPlane{}, &fakeRuntimeClient{apiErr: apierrors.NewNotFound(schema.GroupResource{Group: "config.alauda.io", Resource: "apiservers"}, "cluster")})
+	if err == nil {
+		t.Fatal("adopted cluster with missing APIServer must fail closed")
+	}
+}
+
+func TestHookPrepareBootstrapAllowsUnadoptedAPIServerNotFound(t *testing.T) {
+	hook := NewHook("global-kcp", "cluster-uid")
+	cluster := &clusterv1.Cluster{}
+	binding, _, err := hook.PrepareBootstrap(context.Background(), cluster, &controlplanev1.KubeadmControlPlane{}, &fakeRuntimeClient{apiErr: apierrors.NewNotFound(schema.GroupResource{Group: "config.alauda.io", Resource: "apiservers"}, "cluster")})
+	if err != nil || binding == nil || binding.Phase != PhaseInitUnadopted {
+		t.Fatalf("unadopted APIServer absence must use init default: binding=%#v err=%v", binding, err)
+	}
+}
+
 func TestHookPrepareBootstrapFailsClosedWhenAdoptedRevisionIsMissing(t *testing.T) {
 	wrc := &fakeRuntimeClient{apiServer: &configv1.APIServer{Status: configv1.APIServerStatus{EffectiveRevision: "missing"}}}
 	hook := NewHook("global-kcp", "cluster-uid")
@@ -69,10 +100,12 @@ func TestHookPrepareBootstrapFailsClosedWhenAdoptedRevisionIsMissing(t *testing.
 
 type fakeRuntimeClient struct {
 	apiServer *configv1.APIServer
+	apiErr    error
+	stateErr  error
 }
 
 func (f *fakeRuntimeClient) GetAPIServer(context.Context) (*configv1.APIServer, error) {
-	return f.apiServer, nil
+	return f.apiServer, f.apiErr
 }
 func (f *fakeRuntimeClient) GetRevision(context.Context, string) (*cpv1alpha1.ControlPlaneRevision, error) {
 	return nil, nil
@@ -87,8 +120,9 @@ func (f *fakeRuntimeClient) CreateOrUpdateLockLease(context.Context, *coordinati
 	return nil, nil
 }
 func (f *fakeRuntimeClient) GetClusterState(context.Context) (coord.ClusterState, error) {
-	return coord.ClusterState{}, nil
+	return coord.ClusterState{}, f.stateErr
 }
+func (f *fakeRuntimeClient) GetNode(context.Context, string) (*corev1.Node, error) { return nil, nil }
 func (f *fakeRuntimeClient) DeleteBootstrapIdentity(context.Context, string) error { return nil }
 
 var _ client.Object = &bootstrapv1.KubeadmConfig{}

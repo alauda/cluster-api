@@ -26,9 +26,6 @@ type FetchSpec struct {
 
 var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// RenderFetchScript produces a standalone fail-closed script and a single local command.
-// Keeping failure handling local prevents a customer-provided cloud-init command from inheriting
-// a controller-owned shell option while still making kubeadm join impossible after a fetch error.
 func RenderFetchScript(spec FetchSpec) (bootstrapv1.File, string, error) {
 	if errs := validation.IsDNS1123Subdomain(spec.SecretName); len(errs) > 0 {
 		return bootstrapv1.File{}, "", fmt.Errorf("invalid material Secret name %q: %s", spec.SecretName, strings.Join(errs, "; "))
@@ -45,9 +42,10 @@ func RenderFetchScript(spec FetchSpec) (bootstrapv1.File, string, error) {
 	var body strings.Builder
 	body.WriteString("#!/bin/bash\nset -euo pipefail\numask 077\n")
 	body.WriteString("KUBECONFIG_PATH=" + shellQuote(FetchKubeconfigPath) + "\n")
-	body.WriteString("trap 'rm -f -- /run/acp-bootstrap/fetch.kubeconfig' EXIT\n")
-	body.WriteString("MATERIAL_JSON=$(kubectl --kubeconfig=\"$KUBECONFIG_PATH\" get secret " + shellQuote(spec.SecretName) + " -n kube-system -o json)\n")
-	body.WriteString("test \"$(jq -er '.metadata.uid' <<<\"$MATERIAL_JSON\")\" = " + shellQuote(spec.SecretUID) + "\n")
+	body.WriteString("TMPDIR=$(mktemp -d /run/acp-bootstrap/materials.XXXXXX)\n")
+	body.WriteString("trap 'rm -rf -- \"$TMPDIR\"; rm -f -- /run/acp-bootstrap/fetch.kubeconfig' EXIT\n")
+	body.WriteString("MATERIAL_UID=$(kubectl --kubeconfig=\"$KUBECONFIG_PATH\" get secret " + shellQuote(spec.SecretName) + " -n kube-system -o jsonpath='{.metadata.uid}')\n")
+	body.WriteString("test \"$MATERIAL_UID\" = " + shellQuote(spec.SecretUID) + "\n")
 	body.WriteString("install -d -m 0700 /etc/kubernetes/pki/acp\n")
 	for _, file := range files {
 		if err := controlplane.ValidateManagedPath(file.Path); err != nil {
@@ -60,11 +58,18 @@ func RenderFetchScript(spec FetchSpec) (bootstrapv1.File, string, error) {
 		if file.Key == "" || file.Mode == "" || !sha256Pattern.MatchString(file.SHA256) || (file.Mode != "0600" && file.Mode != "0644") {
 			return bootstrapv1.File{}, "", fmt.Errorf("invalid material file %q", file.Path)
 		}
-		body.WriteString("tmp=$(mktemp " + shellQuote(file.Path+".tmp.XXXXXX") + ")\n")
-		body.WriteString("jq -er --arg key " + shellQuote(file.Key) + " '.data[$key]' <<<\"$MATERIAL_JSON\" | base64 --decode > \"$tmp\"\n")
-		body.WriteString("printf '%s  %s\\n' " + shellQuote(file.SHA256) + " \"$tmp\" | sha256sum -c -\n")
-		body.WriteString("chmod " + file.Mode + " \"$tmp\"\n")
-		body.WriteString("mv -f -- \"$tmp\" " + shellQuote(file.Path) + "\n")
+		keyExpr := "{.data['" + strings.ReplaceAll(file.Key, "'", "\\'") + "']}"
+		tmp := "$TMPDIR/" + shellQuote(file.Key)
+		body.WriteString("kubectl --kubeconfig=\"$KUBECONFIG_PATH\" get secret " + shellQuote(spec.SecretName) + " -n kube-system -o jsonpath=\"" + strings.ReplaceAll(keyExpr, "\"", "\\\"") + "\" | base64 --decode > " + tmp + "\n")
+		body.WriteString("printf '%s  %s\\n' " + shellQuote(file.SHA256) + " " + tmp + " | sha256sum -c -\n")
+	}
+	for _, file := range files {
+		tmp := "$TMPDIR/" + shellQuote(file.Key)
+		body.WriteString("chmod " + file.Mode + " " + tmp + "\n")
+	}
+	for _, file := range files {
+		tmp := "$TMPDIR/" + shellQuote(file.Key)
+		body.WriteString("mv -f -- " + tmp + " " + shellQuote(file.Path) + "\n")
 	}
 	return bootstrapv1.File{Path: FetchScriptPath, Owner: "root:root", Permissions: "0700", Content: body.String()}, FetchCommand, nil
 }

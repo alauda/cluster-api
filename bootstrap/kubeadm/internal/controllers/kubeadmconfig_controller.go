@@ -890,12 +890,22 @@ func (r *KubeadmConfigReconciler) joinControlplane(ctx context.Context, scope *S
 	})
 
 	var runtimeInjection *runtimelib.InjectedBootstrap
+	keepRuntimeIdentity := false
+	defer func() {
+		if !keepRuntimeIdentity && runtimeInjection != nil && runtimeInjection.Cleanup != nil {
+			_ = runtimeInjection.Cleanup(ctx)
+		}
+	}()
 
 	// Ensure that joinConfiguration.Discovery is properly set for joining node on the current cluster.
-	if res, err := r.reconcileDiscovery(ctx, scope.Cluster, renderConfig, certificates); err != nil {
+	if res, err := r.reconcileDiscovery(ctx, scope.Cluster, scope.Config, certificates); err != nil {
 		return ctrl.Result{}, err
 	} else if !res.IsZero() {
 		return res, nil
+	}
+	renderConfig = scope.Config.DeepCopy()
+	if renderConfig.Spec.JoinConfiguration.ControlPlane == nil {
+		renderConfig.Spec.JoinConfiguration.ControlPlane = &bootstrapv1.JoinControlPlane{}
 	}
 	if ca := certificates.GetByPurpose(secret.ClusterCA); ca != nil && ca.KeyPair != nil {
 		runtimeInjection, err = r.prepareRuntimeMaterialInjection(ctx, scope, ca.KeyPair.Cert, &renderConfig.Spec.JoinConfiguration)
@@ -1017,6 +1027,7 @@ func (r *KubeadmConfigReconciler) joinControlplane(ctx context.Context, scope *S
 		scope.Error(err, "Failed to store bootstrap data")
 		return ctrl.Result{}, err
 	}
+	keepRuntimeIdentity = true
 
 	// Ensure reconciling this object again so we keep refreshing the bootstrap token until it is consumed
 	return ctrl.Result{RequeueAfter: r.tokenCheckRefreshOrRotationInterval()}, nil

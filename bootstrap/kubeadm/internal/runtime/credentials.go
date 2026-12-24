@@ -2,13 +2,17 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -62,7 +66,12 @@ func (m *CredentialManager) Issue(ctx context.Context, machineName string, mater
 	}
 	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: m.Namespace, Name: name}}
 	if err := m.Client.Create(ctx, sa); err != nil {
-		return nil, fmt.Errorf("create material fetch ServiceAccount: %w", err)
+		if !apierrors.IsAlreadyExists(err) {
+			return nil, fmt.Errorf("create material fetch ServiceAccount: %w", err)
+		}
+		if err := m.Client.Get(ctx, client.ObjectKeyFromObject(sa), sa); err != nil {
+			return nil, fmt.Errorf("get existing material fetch ServiceAccount: %w", err)
+		}
 	}
 	rb := &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: m.Namespace, Name: name},
@@ -70,14 +79,25 @@ func (m *CredentialManager) Issue(ctx context.Context, machineName string, mater
 		Subjects:   []rbacv1.Subject{{Kind: "ServiceAccount", Name: name, Namespace: m.Namespace}},
 	}
 	if err := m.Client.Create(ctx, rb); err != nil {
-		_ = m.Client.Delete(ctx, sa)
-		return nil, fmt.Errorf("create material fetch RoleBinding: %w", err)
+		if !apierrors.IsAlreadyExists(err) {
+			_ = m.Client.Delete(ctx, sa)
+			return nil, fmt.Errorf("create material fetch RoleBinding: %w", err)
+		}
+		existing := &rbacv1.RoleBinding{}
+		if getErr := m.Client.Get(ctx, client.ObjectKeyFromObject(rb), existing); getErr != nil {
+			_ = m.Client.Delete(ctx, sa)
+			return nil, fmt.Errorf("get existing material fetch RoleBinding: %w", getErr)
+		}
+		if existing.RoleRef != rb.RoleRef || len(existing.Subjects) != 1 || existing.Subjects[0] != rb.Subjects[0] {
+			_ = m.Client.Delete(ctx, sa)
+			return nil, fmt.Errorf("existing material fetch RoleBinding has unexpected permissions")
+		}
 	}
 	seconds := int64(m.TokenTTL / time.Second)
 	if seconds < 1 {
 		return nil, fmt.Errorf("token TTL must be at least one second")
 	}
-	tokenRequest := &authenticationv1.TokenRequest{Spec: authenticationv1.TokenRequestSpec{Audiences: []string{MaterialTokenAudience}, ExpirationSeconds: &seconds}}
+	tokenRequest := &authenticationv1.TokenRequest{Spec: authenticationv1.TokenRequestSpec{ExpirationSeconds: &seconds}}
 	if err := m.Client.SubResource("token").Create(ctx, sa, tokenRequest); err != nil {
 		_ = m.Client.Delete(ctx, rb)
 		_ = m.Client.Delete(ctx, sa)
@@ -124,10 +144,13 @@ func bootstrapIdentityName(machineName string) string {
 	if len(name) <= 63 {
 		return name
 	}
-	return name[:63]
+	sum := sha256.Sum256([]byte(machineName))
+	return "acp-cp-fetch-" + machineName[:max(1, 63-len("acp-cp-fetch-")-1-8)] + "-" + hex.EncodeToString(sum[:])[:8]
 }
-
 func renderFetchKubeconfig(server string, ca []byte, token string) bootstrapv1.File {
+	if !strings.Contains(server, "://") {
+		server = "https://" + server
+	}
 	content := fmt.Sprintf("apiVersion: v1\nkind: Config\nclusters:\n- name: workload\n  cluster:\n    server: %s\n    certificate-authority-data: %s\nusers:\n- name: fetcher\n  user:\n    token: %s\ncontexts:\n- name: fetch\n  context:\n    cluster: workload\n    user: fetcher\ncurrent-context: fetch\n", server, base64.StdEncoding.EncodeToString(ca), token)
 	// The kubeconfig is rendered locally and is deleted by fetch-materials.sh on every exit path.
 	return bootstrapv1.File{Path: FetchKubeconfigPath, Owner: "root:root", Permissions: "0600", Content: content}

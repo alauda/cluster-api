@@ -6,6 +6,7 @@ import (
 
 	"github.com/blang/semver/v4"
 
+	coord "code.alauda.io/acp/library/acp-platform-lib/pkg/controlplane/coordination"
 	cpv1alpha1 "code.alauda.io/acp/library/platform-apis/controlplane/v1alpha1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -33,11 +34,12 @@ func (r *KubeadmControlPlaneReconciler) reconcileRuntimeAdoption(ctx context.Con
 		return nil
 	}
 	wrc := runtimelib.NewClusterCacheRuntimeClient(r.ClusterCache, client.ObjectKeyFromObject(cluster))
+	before := cluster.DeepCopy()
 	adopted, err := r.RuntimeHook.ReconcileAdoption(ctx, cluster, wrc)
 	if err != nil || !adopted {
 		return err
 	}
-	return r.Client.Update(ctx, cluster)
+	return r.Client.Patch(ctx, cluster, client.MergeFrom(before))
 }
 
 func (r *KubeadmControlPlaneReconciler) syncUnadoptedRuntimeArgs(ctx context.Context, controlPlane *internal.ControlPlane, binding *runtimelib.LockBinding) error {
@@ -58,6 +60,24 @@ func (r *KubeadmControlPlaneReconciler) syncUnadoptedRuntimeArgs(ctx context.Con
 	}
 	return workloadCluster.UpdateClusterConfigurationE(ctx, version,
 		workloadCluster.UpdateAPIServerInKubeadmConfigMapWithManagedArgs(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.APIServer, binding.ManagedArgs))
+}
+
+func (r *KubeadmControlPlaneReconciler) syncLockedManagedArgs(ctx context.Context, controlPlane *internal.ControlPlane, binding *runtimelib.LockBinding) error {
+	if binding == nil || binding.Phase != runtimelib.PhaseAdoptedManaged {
+		return nil
+	}
+	workloadCluster, err := controlPlane.GetWorkloadCluster(ctx)
+	if err != nil {
+		return err
+	}
+	version, err := semver.ParseTolerant(controlPlane.KCP.Spec.Version)
+	if err != nil {
+		return err
+	}
+	if err := workloadCluster.UpdateClusterConfigurationE(ctx, version, workloadCluster.UpdateAPIServerInKubeadmConfigMapWithManagedArgs(controlPlane.KCP.Spec.KubeadmConfigSpec.ClusterConfiguration.APIServer, binding.ManagedArgs)); err != nil {
+		return err
+	}
+	return workloadCluster.VerifyManagedAPIServerArgs(ctx, binding.ManagedArgs)
 }
 
 func (r *KubeadmControlPlaneReconciler) reconcileRuntimeVerification(ctx context.Context, controlPlane *internal.ControlPlane) (ctrl.Result, error) {
@@ -83,12 +103,34 @@ func (r *KubeadmControlPlaneReconciler) reconcileRuntimeVerification(ctx context
 			}
 			continue
 		}
-		if machine.Status.NodeRef.Name != "" {
-			if err := r.RuntimeHook.BindMachine(ctx, &binding, string(machine.UID), machine.Status.NodeRef.Name, wrc); err != nil {
-				return ctrl.Result{}, err
-			}
+		lease, err := wrc.GetLockLease(ctx)
+		if err != nil {
+			return ctrl.Result{}, err
 		}
-		done, result, err := r.RuntimeHook.CheckVerificationAndRelease(ctx, controlPlane.Cluster, binding.Operation, machine, wrc)
+		if lease == nil {
+			continue
+		}
+		active, expired, err := coord.InspectLease(lease, time.Now())
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if expired || active.Phase == coord.PhaseIdle || active.OperationID != binding.Operation.OperationID || active.Epoch != binding.Operation.Epoch {
+			continue
+		}
+		if machine.Status.NodeRef.Name == "" {
+			continue
+		}
+		node, err := wrc.GetNode(ctx, machine.Status.NodeRef.Name)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if node == nil || node.UID == "" {
+			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+		}
+		if err := r.RuntimeHook.BindMachine(ctx, &binding, string(machine.UID), string(node.UID), wrc); err != nil {
+			return ctrl.Result{}, err
+		}
+		done, result, err := r.RuntimeHook.CheckVerificationAndRelease(ctx, controlPlane.Cluster, binding.Operation, machine, string(node.UID), wrc)
 		if err != nil {
 			return ctrl.Result{}, err
 		}

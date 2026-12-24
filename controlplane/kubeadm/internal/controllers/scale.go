@@ -94,6 +94,9 @@ func (r *KubeadmControlPlaneReconciler) scaleUpControlPlane(ctx context.Context,
 	if err := r.syncUnadoptedRuntimeArgs(ctx, controlPlane, binding); err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := r.syncLockedManagedArgs(ctx, controlPlane, binding); err != nil {
+		return ctrl.Result{}, err
+	}
 
 	fd, err := controlPlane.NextFailureDomainForScaleUp(ctx)
 	if err != nil {
@@ -138,6 +141,14 @@ func (r *KubeadmControlPlaneReconciler) scaleDownControlPlane(
 	// Given that we're scaling down, we can exclude the machineToDelete from the preflight checks.
 	if result := r.preflightChecks(ctx, controlPlane, false, machineToDelete); !result.IsZero() {
 		return result, nil
+	}
+
+	binding, runtimeResult, err := r.prepareRuntimeBootstrap(ctx, controlPlane)
+	if err != nil || !runtimeResult.IsZero() {
+		return runtimeResult, err
+	}
+	if err := r.syncLockedManagedArgs(ctx, controlPlane, binding); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	workloadCluster, err := controlPlane.GetWorkloadCluster(ctx)

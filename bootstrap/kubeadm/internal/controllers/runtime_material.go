@@ -40,9 +40,12 @@ func (r *KubeadmConfigReconciler) prepareRuntimeMaterialInjection(ctx context.Co
 	if err := remoteClient.Get(ctx, client.ObjectKey{Namespace: cpv1alpha1.ControlPlaneNamespace, Name: coord.LockLeaseName}, lease); err != nil {
 		return nil, err
 	}
-	op, _, err := coord.InspectLease(lease, time.Now())
+	op, expired, err := coord.InspectLease(lease, time.Now())
 	if err != nil {
 		return nil, err
+	}
+	if expired || op.OwnerKind != coord.OwnerGlobalKCP || (op.Phase != coord.PhaseBootstrap && op.Phase != coord.PhaseVerifying) {
+		return nil, fmt.Errorf("control-plane Lease is expired or not an active Global KCP bootstrap operation")
 	}
 	var configMap corev1.ConfigMap
 	if err := remoteClient.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceSystem, Name: "kubeadm-config"}, &configMap); err != nil {
@@ -61,6 +64,9 @@ func (r *KubeadmConfigReconciler) prepareRuntimeMaterialInjection(ctx context.Co
 		materialUID = revision.Spec.APIServer.MaterialRef.UID
 	}
 	binding.MaterialUID = materialUID
+	binding.ClusterUID = op.ClusterUID
+	binding.OwnerKind = op.OwnerKind
+	binding.Phase = op.Phase
 	if err := runtimelib.ValidateLockBinding(binding, &op, revision, actualArgs); err != nil {
 		return nil, err
 	}
@@ -93,5 +99,6 @@ func (r *KubeadmConfigReconciler) prepareRuntimeMaterialInjection(ctx context.Co
 		return nil, err
 	}
 	injected.Files = append(injected.Files, issued.Kubeconfig)
+	injected.Cleanup = func(cleanupCtx context.Context) error { return manager.Delete(cleanupCtx, machineName) }
 	return injected, nil
 }

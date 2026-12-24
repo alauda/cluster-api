@@ -6,12 +6,14 @@ import (
 	"time"
 
 	coord "code.alauda.io/acp/library/acp-platform-lib/pkg/controlplane/coordination"
+	configv1 "code.alauda.io/acp/library/platform-apis/config/v1"
 	cpv1alpha1 "code.alauda.io/acp/library/platform-apis/controlplane/v1alpha1"
 	"github.com/google/uuid"
 	"github.com/pkg/errors"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	controlplanev1 "sigs.k8s.io/cluster-api/api/controlplane/kubeadm/v1beta2"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/cluster-api/controllers/clustercache"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
@@ -19,7 +21,7 @@ type Hook interface {
 	ReconcileAdoption(ctx context.Context, cluster *clusterv1.Cluster, wrc WorkloadRuntimeClient) (adopted bool, err error)
 	PrepareBootstrap(ctx context.Context, cluster *clusterv1.Cluster, kcp *controlplanev1.KubeadmControlPlane, wrc WorkloadRuntimeClient) (*LockBinding, ctrl.Result, error)
 	BindMachine(ctx context.Context, binding *LockBinding, machineUID, nodeUID string, wrc WorkloadRuntimeClient) error
-	CheckVerificationAndRelease(ctx context.Context, cluster *clusterv1.Cluster, op coord.ActiveOperation, machine *clusterv1.Machine, wrc WorkloadRuntimeClient) (done bool, res ctrl.Result, err error)
+	CheckVerificationAndRelease(ctx context.Context, cluster *clusterv1.Cluster, op coord.ActiveOperation, machine *clusterv1.Machine, nodeUID string, wrc WorkloadRuntimeClient) (done bool, res ctrl.Result, err error)
 }
 
 type hook struct {
@@ -38,7 +40,7 @@ func (h *hook) ReconcileAdoption(ctx context.Context, cluster *clusterv1.Cluster
 		return false, fmt.Errorf("cluster and workload runtime client are required")
 	}
 	state, err := wrc.GetClusterState(ctx)
-	if apierrors.IsNotFound(err) {
+	if apierrors.IsNotFound(err) || errors.Is(err, clustercache.ErrClusterNotConnected) {
 		return false, nil
 	}
 	if err != nil {
@@ -58,9 +60,19 @@ func (h *hook) PrepareBootstrap(ctx context.Context, cluster *clusterv1.Cluster,
 	if cluster == nil || kcp == nil || wrc == nil {
 		return nil, ctrl.Result{}, fmt.Errorf("cluster, KubeadmControlPlane, and workload runtime client are required")
 	}
+	adopted := cluster.GetAnnotations()[cpv1alpha1.AnnotationRuntimeManaged] == "true"
 	apiServer, err := wrc.GetAPIServer(ctx)
-	if apierrors.IsNotFound(err) {
-		args, renderErr := RenderDefaultManagedArgs(nil)
+	if !adopted && (apierrors.IsNotFound(err) || errors.Is(err, clustercache.ErrClusterNotConnected)) {
+		apiServer = nil
+	} else if err != nil {
+		return nil, ctrl.Result{}, errors.Wrap(err, "read workload APIServer")
+	}
+	if !adopted {
+		var spec *configv1.APIServerSpec
+		if apiServer != nil {
+			spec = &apiServer.Spec
+		}
+		args, renderErr := RenderDefaultManagedArgs(spec)
 		if renderErr != nil {
 			return nil, ctrl.Result{}, errors.Wrap(renderErr, "render release-line default TLS")
 		}
@@ -73,17 +85,8 @@ func (h *hook) PrepareBootstrap(ctx context.Context, cluster *clusterv1.Cluster,
 	if err != nil {
 		return nil, ctrl.Result{}, errors.Wrap(err, "read workload APIServer")
 	}
-	adopted := cluster.GetAnnotations()[cpv1alpha1.AnnotationRuntimeManaged] == "true"
-	if !adopted {
-		args, err := RenderDefaultManagedArgs(&apiServer.Spec)
-		if err != nil {
-			return nil, ctrl.Result{}, errors.Wrap(err, "render release-line default TLS")
-		}
-		phase := PhaseScaleUnadopted
-		if kcp.Status.Initialization.ControlPlaneInitialized == nil || !*kcp.Status.Initialization.ControlPlaneInitialized {
-			phase = PhaseInitUnadopted
-		}
-		return &LockBinding{Phase: phase, ManagedArgs: args}, ctrl.Result{}, nil
+	if apiServer == nil {
+		return nil, ctrl.Result{}, errors.New("adopted workload cluster returned an empty APIServer; refusing default fallback")
 	}
 
 	if apiServer.Status.EffectiveRevision == "" {
@@ -174,6 +177,16 @@ func (h *hook) BindMachine(ctx context.Context, binding *LockBinding, machineUID
 	if err != nil {
 		return err
 	}
+	active, expired, err := coord.InspectLease(lease, h.now())
+	if err != nil {
+		return err
+	}
+	if expired || active.Phase == coord.PhaseIdle || active.OperationID != binding.Operation.OperationID || active.Epoch != binding.Operation.Epoch {
+		return coord.ErrLockLost
+	}
+	if active.MachineUID != "" && active.MachineUID != machineUID {
+		return fmt.Errorf("control-plane Lease is already bound to Machine %q", active.MachineUID)
+	}
 	updated, err := coord.PrepareRenew(lease, h.holderIdentity, binding.Operation.OperationID, binding.Operation.Epoch, func(op *coord.ActiveOperation) {
 		op.MachineUID = machineUID
 		op.NodeUID = nodeUID
@@ -186,7 +199,7 @@ func (h *hook) BindMachine(ctx context.Context, binding *LockBinding, machineUID
 	return err
 }
 
-func (h *hook) CheckVerificationAndRelease(ctx context.Context, cluster *clusterv1.Cluster, op coord.ActiveOperation, machine *clusterv1.Machine, wrc WorkloadRuntimeClient) (bool, ctrl.Result, error) {
+func (h *hook) CheckVerificationAndRelease(ctx context.Context, cluster *clusterv1.Cluster, op coord.ActiveOperation, machine *clusterv1.Machine, nodeUID string, wrc WorkloadRuntimeClient) (bool, ctrl.Result, error) {
 	if wrc == nil || machine == nil {
 		return false, ctrl.Result{}, fmt.Errorf("workload runtime client and machine are required")
 	}
@@ -197,8 +210,10 @@ func (h *hook) CheckVerificationAndRelease(ctx context.Context, cluster *cluster
 	if state.LastVerification == nil {
 		return false, ctrl.Result{Requeue: true, RequeueAfter: 5 * time.Second}, nil
 	}
-	nodeName := machine.Status.NodeRef.Name
-	if err := coord.MatchesBootstrapVerification(state.LastVerification, op, nodeName); err != nil {
+	if nodeUID == "" {
+		return false, ctrl.Result{Requeue: true, RequeueAfter: 5 * time.Second}, fmt.Errorf("workload Node UID is required before verification")
+	}
+	if err := coord.MatchesBootstrapVerification(state.LastVerification, op, nodeUID); err != nil {
 		if state.LastVerification.Result != "Verified" {
 			return false, ctrl.Result{Requeue: true, RequeueAfter: 5 * time.Second}, nil
 		}

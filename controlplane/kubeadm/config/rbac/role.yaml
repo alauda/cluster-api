@@ -86,11 +86,12 @@ rules:
   - cluster.x-k8s.io
   resources:
   - clusters
-  - clusters/status
   - machinepools
   verbs:
   - get
   - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - cluster.x-k8s.io

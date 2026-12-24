@@ -305,8 +305,12 @@ func (r *KubeadmControlPlaneReconciler) reconcileUnhealthyMachines(ctx context.C
 
 		// Start remediating the unhealthy control plane machine by deleting it.
 		// A new machine will come up completing the operation as part of the regular reconcile.
-		if _, runtimeResult, err := r.prepareRuntimeBootstrap(ctx, controlPlane); err != nil || !runtimeResult.IsZero() {
+		binding, runtimeResult, err := r.prepareRuntimeBootstrap(ctx, controlPlane)
+		if err != nil || !runtimeResult.IsZero() {
 			return runtimeResult, err
+		}
+		if err := r.syncLockedManagedArgs(ctx, controlPlane, binding); err != nil {
+			return ctrl.Result{}, err
 		}
 
 		// If the control plane is initialized, before deleting the machine:

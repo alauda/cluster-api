@@ -39,6 +39,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	controlplane "code.alauda.io/acp/library/acp-platform-lib/pkg/controlplane"
 	kubeadmlib "code.alauda.io/acp/library/acp-platform-lib/pkg/controlplane/kubeadm"
 	cpv1alpha1 "code.alauda.io/acp/library/platform-apis/controlplane/v1alpha1"
 	bootstrapv1 "sigs.k8s.io/cluster-api/api/bootstrap/kubeadm/v1beta2"
@@ -152,7 +153,15 @@ func (w *Workload) UpdateAPIServerInKubeadmConfigMap(apiServer bootstrapv1.APISe
 	}
 }
 
-// UpdateAPIServerInKubeadmConfigMapWithManagedArgs changes only ACP-owned flags while retaining
+func managedArgName(name string) bool {
+	switch name {
+	case controlplane.FlagTLSMinVersion, controlplane.FlagTLSCipherSuites, controlplane.FlagTLSCurvePreferences, controlplane.FlagTLSSNICertKey, controlplane.FlagClientCAFile:
+		return true
+	default:
+		return false
+	}
+}
+
 // unrelated kubeadm arguments and their order. The caller must verify the persisted object after Update.
 func (w *Workload) UpdateAPIServerInKubeadmConfigMapWithManagedArgs(apiServer bootstrapv1.APIServer, managedArgs []cpv1alpha1.ManagedArg) func(*bootstrapv1.ClusterConfiguration) error {
 	return func(c *bootstrapv1.ClusterConfiguration) error {
@@ -164,9 +173,26 @@ func (w *Workload) UpdateAPIServerInKubeadmConfigMapWithManagedArgs(apiServer bo
 		if err != nil {
 			return err
 		}
-		apiServer.ExtraArgs = make([]bootstrapv1.Arg, 0, len(merged.Args))
+		desiredExtraArgs := append([]bootstrapv1.Arg(nil), apiServer.ExtraArgs...)
+		apiServer.ExtraArgs = make([]bootstrapv1.Arg, 0, len(merged.Args)+len(desiredExtraArgs))
 		for _, arg := range merged.Args {
 			apiServer.ExtraArgs = append(apiServer.ExtraArgs, bootstrapv1.Arg{Name: arg.Name, Value: ptr.To(arg.Value)})
+		}
+		for _, desired := range desiredExtraArgs {
+			if managedArgName(desired.Name) {
+				continue
+			}
+			found := false
+			for i := range apiServer.ExtraArgs {
+				if apiServer.ExtraArgs[i].Name == desired.Name {
+					apiServer.ExtraArgs[i].Value = desired.Value
+					found = true
+					break
+				}
+			}
+			if !found {
+				apiServer.ExtraArgs = append(apiServer.ExtraArgs, desired)
+			}
 		}
 		c.APIServer = apiServer
 		return nil

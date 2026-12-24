@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"fmt"
 
 	cpv1alpha1 "code.alauda.io/acp/library/platform-apis/controlplane/v1alpha1"
@@ -10,6 +11,7 @@ import (
 type InjectedBootstrap struct {
 	Files              []bootstrapv1.File
 	PreKubeadmCommands []string
+	Cleanup            func(context.Context) error
 }
 
 // BuildMaterialInjection creates only the final-render input. It does not mutate the KubeadmConfig spec
