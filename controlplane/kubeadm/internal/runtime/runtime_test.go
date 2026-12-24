@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -88,6 +89,23 @@ func TestHookPrepareBootstrapAllowsUnadoptedAPIServerNotFound(t *testing.T) {
 	}
 }
 
+func TestHookRenewBootstrapRefreshesWaitingLease(t *testing.T) {
+	now := time.Now()
+	lease, err := coord.PrepareAcquire(nil, coord.ActiveOperation{OperationID: "op", HolderIdentity: "global-kcp", OwnerKind: coord.OwnerGlobalKCP, Phase: coord.PhaseBootstrap}, 300, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldRenew := lease.Spec.RenewTime.Time
+	wrc := &fakeRuntimeClient{lease: lease}
+	hook := &hook{holderIdentity: "global-kcp", leaseTTL: 300, now: func() time.Time { return now.Add(time.Second) }}
+	binding := &LockBinding{Operation: coord.ActiveOperation{OperationID: "op", Epoch: *lease.Spec.LeaseTransitions}}
+	if err := hook.RenewBootstrap(context.Background(), binding, wrc); err != nil {
+		t.Fatal(err)
+	}
+	if !wrc.lease.Spec.RenewTime.Time.After(oldRenew) {
+		t.Fatal("RenewBootstrap did not refresh Lease renewTime")
+	}
+}
 func TestHookPrepareBootstrapFailsClosedWhenAdoptedRevisionIsMissing(t *testing.T) {
 	wrc := &fakeRuntimeClient{apiServer: &configv1.APIServer{Status: configv1.APIServerStatus{EffectiveRevision: "missing"}}}
 	hook := NewHook("global-kcp", "cluster-uid")
@@ -102,6 +120,7 @@ type fakeRuntimeClient struct {
 	apiServer *configv1.APIServer
 	apiErr    error
 	stateErr  error
+	lease     *coordinationv1.Lease
 }
 
 func (f *fakeRuntimeClient) GetAPIServer(context.Context) (*configv1.APIServer, error) {
@@ -114,10 +133,11 @@ func (f *fakeRuntimeClient) GetMaterialSecretMeta(context.Context, string) (stri
 	return "", false, nil
 }
 func (f *fakeRuntimeClient) GetLockLease(context.Context) (*coordinationv1.Lease, error) {
-	return nil, nil
+	return f.lease, nil
 }
-func (f *fakeRuntimeClient) CreateOrUpdateLockLease(context.Context, *coordinationv1.Lease) (*coordinationv1.Lease, error) {
-	return nil, nil
+func (f *fakeRuntimeClient) CreateOrUpdateLockLease(_ context.Context, lease *coordinationv1.Lease) (*coordinationv1.Lease, error) {
+	f.lease = lease
+	return lease, nil
 }
 func (f *fakeRuntimeClient) GetClusterState(context.Context) (coord.ClusterState, error) {
 	return coord.ClusterState{}, f.stateErr

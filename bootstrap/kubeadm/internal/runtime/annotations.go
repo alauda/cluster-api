@@ -17,6 +17,17 @@ const (
 	AnnBootstrapPhase        = "controlplane.alauda.io/bootstrap-phase"
 )
 
+func InitBindingPhase(config *bootstrapv1.KubeadmConfig) (string, error) {
+	if config == nil {
+		return "", fmt.Errorf("kubeadm config must not be nil")
+	}
+	phase := config.GetAnnotations()[AnnBootstrapPhase]
+	if phase != "" && phase != "InitUnadopted" {
+		return phase, fmt.Errorf("unexpected init bootstrap phase %q", phase)
+	}
+	return phase, nil
+}
+
 func ReadLockBinding(config *bootstrapv1.KubeadmConfig) (LockBinding, bool, error) {
 	if config == nil || len(config.GetAnnotations()) == 0 {
 		return LockBinding{}, false, nil

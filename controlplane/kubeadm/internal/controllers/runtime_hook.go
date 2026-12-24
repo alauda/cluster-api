@@ -89,8 +89,8 @@ func (r *KubeadmControlPlaneReconciler) releaseRuntimeBootstrap(ctx context.Cont
 	if err != nil || lease == nil {
 		return err
 	}
-	active, expired, err := coord.InspectLease(lease, time.Now())
-	if err != nil || expired || active.OperationID != binding.Operation.OperationID || active.Epoch != binding.Operation.Epoch || active.Phase == coord.PhaseIdle {
+	active, _, err := coord.InspectLease(lease, time.Now())
+	if err != nil || active.OperationID != binding.Operation.OperationID || active.Epoch != binding.Operation.Epoch || active.OwnerKind != coord.OwnerGlobalKCP || active.Phase == coord.PhaseIdle {
 		return err
 	}
 	updated, err := coord.PrepareRelease(lease, active.HolderIdentity, active.OperationID, active.Epoch, time.Now())
@@ -139,7 +139,10 @@ func (r *KubeadmControlPlaneReconciler) reconcileRuntimeVerification(ctx context
 			continue
 		}
 		if machine.Status.NodeRef.Name == "" {
-			continue
+			if err := r.RuntimeHook.RenewBootstrap(ctx, &binding, wrc); err != nil {
+				return ctrl.Result{}, err
+			}
+			return ctrl.Result{RequeueAfter: 100 * time.Second}, nil
 		}
 		node, err := wrc.GetNode(ctx, machine.Status.NodeRef.Name)
 		if err != nil {

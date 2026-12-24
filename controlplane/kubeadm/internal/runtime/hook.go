@@ -21,6 +21,7 @@ type Hook interface {
 	ReconcileAdoption(ctx context.Context, cluster *clusterv1.Cluster, wrc WorkloadRuntimeClient) (adopted bool, err error)
 	PrepareBootstrap(ctx context.Context, cluster *clusterv1.Cluster, kcp *controlplanev1.KubeadmControlPlane, wrc WorkloadRuntimeClient) (*LockBinding, ctrl.Result, error)
 	BindMachine(ctx context.Context, binding *LockBinding, machineUID, nodeUID string, wrc WorkloadRuntimeClient) error
+	RenewBootstrap(ctx context.Context, binding *LockBinding, wrc WorkloadRuntimeClient) error
 	CheckVerificationAndRelease(ctx context.Context, cluster *clusterv1.Cluster, op coord.ActiveOperation, machine *clusterv1.Machine, nodeUID string, wrc WorkloadRuntimeClient) (done bool, res ctrl.Result, err error)
 }
 
@@ -132,8 +133,15 @@ func (h *hook) PrepareBootstrap(ctx context.Context, cluster *clusterv1.Cluster,
 			if active.OwnerKind == coord.OwnerOperator || active.HolderIdentity != h.holderIdentity {
 				return nil, ctrl.Result{Requeue: true, RequeueAfter: 5 * time.Second}, nil
 			}
-			if active.OperationID != "" && active.TargetRevision == revision.Name {
-				return &LockBinding{Phase: PhaseAdoptedManaged, Operation: active, Revision: revision, ManagedArgs: revision.Spec.APIServer.ManagedArgs}, ctrl.Result{}, nil
+			if active.OperationID != "" && active.TargetRevision == revision.Name && active.OwnerKind == coord.OwnerGlobalKCP && active.HolderIdentity == h.holderIdentity {
+				binding := &LockBinding{Phase: PhaseAdoptedManaged, Operation: active, Revision: revision, ManagedArgs: revision.Spec.APIServer.ManagedArgs}
+				if err := h.RenewBootstrap(ctx, binding, wrc); err != nil {
+					return nil, ctrl.Result{}, err
+				}
+				if active.MachineUID == "" {
+					return binding, ctrl.Result{}, nil
+				}
+				return binding, ctrl.Result{RequeueAfter: time.Duration(h.leaseTTL) * time.Second / 3}, nil
 			}
 		}
 	}
@@ -167,6 +175,29 @@ func (h *hook) PrepareBootstrap(ctx context.Context, cluster *clusterv1.Cluster,
 		return nil, ctrl.Result{}, err
 	}
 	return &LockBinding{Phase: PhaseAdoptedManaged, Operation: acquired, Revision: revision, ManagedArgs: revision.Spec.APIServer.ManagedArgs}, ctrl.Result{}, nil
+}
+
+func (h *hook) RenewBootstrap(ctx context.Context, binding *LockBinding, wrc WorkloadRuntimeClient) error {
+	if binding == nil || wrc == nil {
+		return fmt.Errorf("binding and workload runtime client are required")
+	}
+	lease, err := wrc.GetLockLease(ctx)
+	if err != nil || lease == nil {
+		return err
+	}
+	active, expired, err := coord.InspectLease(lease, h.now())
+	if err != nil {
+		return err
+	}
+	if expired || active.OwnerKind != coord.OwnerGlobalKCP || active.HolderIdentity != h.holderIdentity || active.OperationID != binding.Operation.OperationID || active.Epoch != binding.Operation.Epoch {
+		return coord.ErrLockLost
+	}
+	updated, err := coord.PrepareRenew(lease, h.holderIdentity, binding.Operation.OperationID, binding.Operation.Epoch, nil, h.now())
+	if err != nil {
+		return err
+	}
+	_, err = wrc.CreateOrUpdateLockLease(ctx, updated)
+	return err
 }
 
 func (h *hook) BindMachine(ctx context.Context, binding *LockBinding, machineUID, nodeUID string, wrc WorkloadRuntimeClient) error {

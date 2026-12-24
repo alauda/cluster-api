@@ -524,6 +524,10 @@ func (r *KubeadmConfigReconciler) handleClusterNotInitialized(ctx context.Contex
 		return ctrl.Result{}, errors.Wrapf(err, "failed to parse kubernetes version %q", kubernetesVersion)
 	}
 
+	if _, err := runtimelib.InitBindingPhase(scope.Config); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	clusterConfiguration := *scope.Config.Spec.ClusterConfiguration.DeepCopy()
 	if scope.Cluster.GetAnnotations()[cpv1alpha1.AnnotationRuntimeManaged] == "true" {
 		return ctrl.Result{}, errors.New("adopted control plane cannot initialize without an effective revision lock")

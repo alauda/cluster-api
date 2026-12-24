@@ -119,6 +119,10 @@ func (r *KubeadmControlPlaneReconciler) scaleUpControlPlane(ctx context.Context,
 	return ctrl.Result{}, nil // No need to requeue here. Machine creation above triggers reconciliation.
 }
 
+func shouldReleaseRuntimeLeaseAfterDeletion(currentReplicas, desiredReplicas int32) bool {
+	return currentReplicas > desiredReplicas
+}
+
 func (r *KubeadmControlPlaneReconciler) scaleDownControlPlane(
 	ctx context.Context,
 	controlPlane *internal.ControlPlane,
@@ -192,7 +196,7 @@ func (r *KubeadmControlPlaneReconciler) scaleDownControlPlane(
 	if err := clientutil.WaitForObjectsToBeDeletedFromTheCache(ctx, r.Client, "Machine deletion (scale down)", machineToDelete); err != nil {
 		return ctrl.Result{}, err
 	}
-	if binding != nil && int32(controlPlane.Machines.Len()) > ptr.Deref(controlPlane.KCP.Spec.Replicas, 0) {
+	if binding != nil && shouldReleaseRuntimeLeaseAfterDeletion(int32(controlPlane.Machines.Len()), ptr.Deref(controlPlane.KCP.Spec.Replicas, 0)) {
 		if err := r.releaseRuntimeBootstrap(ctx, controlPlane, binding); err != nil {
 			return ctrl.Result{}, err
 		}
