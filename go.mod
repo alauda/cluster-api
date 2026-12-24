@@ -58,13 +58,13 @@ require (
 )
 
 require (
-	code.alauda.io/acp/library/acp-platform-lib v0.0.0-20261224042114-e4b2f1d64b7d
-	code.alauda.io/acp/library/platform-apis v0.0.2-0.20261224033145-3d8557172586
+	code.alauda.io/acp/library/platform-apis v0.0.2-0.20261224064506-026c45c53451
 	github.com/google/uuid v1.6.0
 )
 
 require (
 	cel.dev/expr v0.25.2 // indirect
+	code.alauda.io/acp/library/acp-platform-lib v0.0.0-20261224050839-cd3fcf5b4669
 	dario.cat/mergo v1.0.1 // indirect
 	github.com/Masterminds/goutils v1.1.1 // indirect
 	github.com/Masterminds/semver/v3 v3.4.0 // indirect

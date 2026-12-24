@@ -16,10 +16,10 @@ cloud.google.com/go/pubsub v1.0.1/go.mod h1:R0Gpsv3s54REJCy4fxDixWD93lHJMoZTyQ2k
 cloud.google.com/go/pubsub v1.1.0/go.mod h1:EwwdRX2sKPjnvnqCa270oGRyludottCI76h+R3AArQw=
 cloud.google.com/go/storage v1.0.0/go.mod h1:IhtSnM/ZTZV8YYJWCY8RULGVqBDmpoyjwiyrjsg+URw=
 cloud.google.com/go/storage v1.5.0/go.mod h1:tpKbwo567HUNpVclU5sGELwQWBDZ8gh0ZeosJ0Rtdos=
-code.alauda.io/acp/library/acp-platform-lib v0.0.0-20261224042114-e4b2f1d64b7d h1:3pat9r1t86vAj/H1ikdq89Rm95YCLDVge9KJ92psPFI=
-code.alauda.io/acp/library/acp-platform-lib v0.0.0-20261224042114-e4b2f1d64b7d/go.mod h1:RqkkM2OA0cDx7O2vPCVpbIXXESRX6lhV0e2YI5JJC9Q=
-code.alauda.io/acp/library/platform-apis v0.0.2-0.20261224033145-3d8557172586 h1:kPISkYLWiKq2C1965GkvjyTQ6cX6+mlsvtIQE7iUb6M=
-code.alauda.io/acp/library/platform-apis v0.0.2-0.20261224033145-3d8557172586/go.mod h1:EXQulb/T2E++pfPALTAVcZBlXsAg3PeeT38KWVMo5hU=
+code.alauda.io/acp/library/acp-platform-lib v0.0.0-20261224050839-cd3fcf5b4669 h1:2qFG+mXJTfH61ZtTo8D9v4rHmbk2HbhwCwwxX3nK9JM=
+code.alauda.io/acp/library/acp-platform-lib v0.0.0-20261224050839-cd3fcf5b4669/go.mod h1:L1auBiupjrLzEP+x53MAnLsIrmnG1Aci6rgqNYExBMs=
+code.alauda.io/acp/library/platform-apis v0.0.2-0.20261224064506-026c45c53451 h1:hA5lo/Co3FgfV0GXvx8izEIlghbBW/lpeW7kNKnMM3Q=
+code.alauda.io/acp/library/platform-apis v0.0.2-0.20261224064506-026c45c53451/go.mod h1:EXQulb/T2E++pfPALTAVcZBlXsAg3PeeT38KWVMo5hU=
 dario.cat/mergo v1.0.1 h1:Ra4+bf83h2ztPIQYNP99R6m+Y7KfnARDfID+a+vLl4s=
 dario.cat/mergo v1.0.1/go.mod h1:uNxQE+84aUszobStD9th8a29P2fMDhsBdgRYvZOxGmk=
 dmitri.shuralyov.com/gpu/mtl v0.0.0-20190408044501-666a987793e9/go.mod h1:H6x//7gZCb22OMCxBHrMx7a5I7Hp++hsVxbQ4BYO7hU=
