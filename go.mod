@@ -64,7 +64,7 @@ require (
 
 require (
 	cel.dev/expr v0.25.2 // indirect
-	code.alauda.io/acp/library/acp-platform-lib v0.0.0-20261224050839-cd3fcf5b4669
+	code.alauda.io/acp/library/acp-platform-lib v0.0.0-20261224065621-4e4a012ac780
 	dario.cat/mergo v1.0.1 // indirect
 	github.com/Masterminds/goutils v1.1.1 // indirect
 	github.com/Masterminds/semver/v3 v3.4.0 // indirect
