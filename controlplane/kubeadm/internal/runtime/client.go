@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 
 	coord "code.alauda.io/acp/library/acp-platform-lib/pkg/controlplane/coordination"
@@ -179,5 +181,7 @@ func BootstrapIdentityName(machineName string) string {
 	if len(name) <= 63 {
 		return name
 	}
-	return name[:63]
+	sum := sha256.Sum256([]byte(machineName))
+	prefixLen := 63 - len("acp-cp-fetch-") - 1 - 8
+	return "acp-cp-fetch-" + machineName[:prefixLen] + "-" + hex.EncodeToString(sum[:])[:8]
 }

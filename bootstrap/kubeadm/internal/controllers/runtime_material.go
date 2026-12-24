@@ -64,7 +64,7 @@ func (r *KubeadmConfigReconciler) prepareRuntimeMaterialInjection(ctx context.Co
 		materialUID = revision.Spec.APIServer.MaterialRef.UID
 	}
 	binding.MaterialUID = materialUID
-	binding.ClusterUID = op.ClusterUID
+	binding.ClusterUID = string(scope.Cluster.UID)
 	binding.OwnerKind = op.OwnerKind
 	binding.Phase = op.Phase
 	if err := runtimelib.ValidateLockBinding(binding, &op, revision, actualArgs); err != nil {

@@ -80,6 +80,27 @@ func (r *KubeadmControlPlaneReconciler) syncLockedManagedArgs(ctx context.Contex
 	return workloadCluster.VerifyManagedAPIServerArgs(ctx, binding.ManagedArgs)
 }
 
+func (r *KubeadmControlPlaneReconciler) releaseRuntimeBootstrap(ctx context.Context, controlPlane *internal.ControlPlane, binding *runtimelib.LockBinding) error {
+	if binding == nil || binding.Phase != runtimelib.PhaseAdoptedManaged || r.RuntimeHook == nil || r.ClusterCache == nil {
+		return nil
+	}
+	wrc := runtimelib.NewClusterCacheRuntimeClient(r.ClusterCache, client.ObjectKeyFromObject(controlPlane.Cluster))
+	lease, err := wrc.GetLockLease(ctx)
+	if err != nil || lease == nil {
+		return err
+	}
+	active, expired, err := coord.InspectLease(lease, time.Now())
+	if err != nil || expired || active.OperationID != binding.Operation.OperationID || active.Epoch != binding.Operation.Epoch || active.Phase == coord.PhaseIdle {
+		return err
+	}
+	updated, err := coord.PrepareRelease(lease, active.HolderIdentity, active.OperationID, active.Epoch, time.Now())
+	if err != nil {
+		return err
+	}
+	_, err = wrc.CreateOrUpdateLockLease(ctx, updated)
+	return err
+}
+
 func (r *KubeadmControlPlaneReconciler) reconcileRuntimeVerification(ctx context.Context, controlPlane *internal.ControlPlane) (ctrl.Result, error) {
 	if r.RuntimeHook == nil || r.ClusterCache == nil {
 		return ctrl.Result{}, nil

@@ -11,6 +11,7 @@ import (
 
 	coord "code.alauda.io/acp/library/acp-platform-lib/pkg/controlplane/coordination"
 	cpv1alpha1 "code.alauda.io/acp/library/platform-apis/controlplane/v1alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	bootstrapv1 "sigs.k8s.io/cluster-api/api/bootstrap/kubeadm/v1beta2"
 )
 
@@ -98,11 +99,16 @@ func TestRenderFetchScriptRejectsUnsafeMaterialPath(t *testing.T) {
 	}
 }
 
-func TestValidateDriftRejectsMismatchedEpoch(t *testing.T) {
-	binding := LockBinding{OperationID: "op", Epoch: 4, RevisionName: "rev", RevisionUID: "uid", RevisionHash: strings.Repeat("a", 64), MaterialUID: "material"}
-	op := coord.ActiveOperation{OperationID: "op", Epoch: 3, TargetRevision: "rev", RevisionUID: "uid", RevisionHash: strings.Repeat("a", 64), MaterialUID: "material"}
-	if err := ValidateLockBinding(binding, &op, nil, nil); err == nil {
-		t.Fatal("expected epoch drift to be rejected")
+func TestValidateDriftBaselineAndMismatchedEpoch(t *testing.T) {
+	binding := LockBinding{OperationID: "op", Epoch: 4, RevisionName: "rev", RevisionUID: "uid", RevisionHash: strings.Repeat("a", 64), MaterialUID: "material", ClusterUID: "cluster", OwnerKind: coord.OwnerGlobalKCP, Phase: coord.PhaseBootstrap}
+	op := coord.ActiveOperation{OperationID: "op", Epoch: 4, TargetRevision: "rev", RevisionUID: "uid", RevisionHash: strings.Repeat("a", 64), MaterialUID: "material", ClusterUID: "cluster", OwnerKind: coord.OwnerGlobalKCP, Phase: coord.PhaseBootstrap}
+	revision := &cpv1alpha1.ControlPlaneRevision{ObjectMeta: metav1.ObjectMeta{Name: "rev", UID: "uid"}, Spec: cpv1alpha1.ControlPlaneRevisionSpec{Digest: cpv1alpha1.RevisionDigest{Hash: strings.Repeat("a", 64)}, APIServer: cpv1alpha1.APIServerRevisionSpec{MaterialRef: &cpv1alpha1.MaterialSecretRef{Name: "material", UID: "material"}}}}
+	if err := ValidateLockBinding(binding, &op, revision, nil); err != nil {
+		t.Fatalf("valid baseline rejected: %v", err)
+	}
+	op.Epoch = 3
+	if err := ValidateLockBinding(binding, &op, revision, nil); err == nil || !strings.Contains(err.Error(), "epoch") {
+		t.Fatalf("expected epoch drift, got %v", err)
 	}
 }
 

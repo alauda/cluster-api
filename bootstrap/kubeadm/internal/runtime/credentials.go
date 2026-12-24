@@ -145,7 +145,8 @@ func bootstrapIdentityName(machineName string) string {
 		return name
 	}
 	sum := sha256.Sum256([]byte(machineName))
-	return "acp-cp-fetch-" + machineName[:max(1, 63-len("acp-cp-fetch-")-1-8)] + "-" + hex.EncodeToString(sum[:])[:8]
+	prefixLen := 63 - len("acp-cp-fetch-") - 1 - 8
+	return "acp-cp-fetch-" + machineName[:prefixLen] + "-" + hex.EncodeToString(sum[:])[:8]
 }
 func renderFetchKubeconfig(server string, ca []byte, token string) bootstrapv1.File {
 	if !strings.Contains(server, "://") {

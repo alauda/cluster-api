@@ -24,8 +24,8 @@ type LockBinding struct {
 // A failed check must happen before rendering a Bootstrap Secret; otherwise a delayed join could
 // consume materials from a newer operation.
 func ValidateLockBinding(binding LockBinding, op *coord.ActiveOperation, revision *cpv1alpha1.ControlPlaneRevision, actualArgs []kubeadmlib.Arg) error {
-	if op == nil {
-		return fmt.Errorf("workload lock is required")
+	if binding.ClusterUID == "" {
+		return fmt.Errorf("cluster UID is required")
 	}
 	checks := []struct{ name, got, want string }{
 		{"operationID", op.OperationID, binding.OperationID},
